@@ -5,9 +5,10 @@
   "files_in_scope": 2,
   "exclusions": [],
   "commit_shas": {
-    "synthetic": "0000000000000000000000000000000000000000"
+    "synthetic": "0123456789abcdef0123456789abcdef01234567"
   },
   "files_scanned_by_repo": {
     "synthetic": 2
-  }
+  },
+  "scanned_at": "2026-12-01T00:00:00+00:00"
 }
