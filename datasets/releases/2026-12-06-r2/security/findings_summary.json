@@ -1,0 +1,15 @@
+{
+  "release": "2026-12-06-r2",
+  "total_findings": 2,
+  "open_findings": 0,
+  "by_category": {
+    "anonymous-id-mapping-intentional-private": 1,
+    "deny-term-list-intentional-private": 1
+  },
+  "files_scanned": 132,
+  "files_scanned_by_repo": {
+    "public-audit": 107,
+    "private-vault": 10,
+    "private-toolkit-registry": 15
+  }
+}
