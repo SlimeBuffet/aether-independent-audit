@@ -3,3 +3,4 @@ synthetic-toolkit-1,synthetic-test-a,passed,SYNTHETIC
 synthetic-toolkit-1,synthetic-test-b,passed,SYNTHETIC
 synthetic-toolkit-2,synthetic-test-c,passed,SYNTHETIC
 synthetic-toolkit-2,synthetic-test-d,skipped,SYNTHETIC
+synthetic-toolkit-2,synthetic-test-e,passed,SYNTHETIC
