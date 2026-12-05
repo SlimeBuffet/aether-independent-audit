@@ -1,0 +1,44 @@
+{
+  "release": "2026-12-06-r6",
+  "total_bug_diperbaiki": 7,
+  "sumber": "suite bawaan baru 76 kasus pada 5 toolkit yang sebelumnya NO_TESTS; diff terhadap backup pra-perbaikan",
+  "bug": [
+    {
+      "id": "bug_001",
+      "toolkit_id": "toolkit_004",
+      "ringkasan": "opsi bernilai tanpa nilai membuat loop argumen menggantung selamanya; kini ditolak segera dengan error"
+    },
+    {
+      "id": "bug_002",
+      "toolkit_id": "toolkit_007",
+      "ringkasan": "render perintah ledger tidak meng-escape kutip tunggal di dalam argumen; kini di-escape gaya shell"
+    },
+    {
+      "id": "bug_003",
+      "toolkit_id": "toolkit_016",
+      "ringkasan": "parser warna hex menerima panjang 5/7 digit dan mengabaikan alpha hex; kini hanya 3/4/6/8 digit dan alpha <0,5 diabaikan selaras rgba()"
+    },
+    {
+      "id": "bug_004",
+      "toolkit_id": "toolkit_016",
+      "ringkasan": "komponen rgb persen ditruncasi (50% menjadi 127); kini dibulatkan (50% = 128, 100% = 255)"
+    },
+    {
+      "id": "bug_005",
+      "toolkit_id": "toolkit_022",
+      "ringkasan": "validasi IP keluar hanya bentuk regex sehingga oktet >255 diterima; kini divalidasi sebagai alamat IPv4 sah"
+    },
+    {
+      "id": "bug_006",
+      "toolkit_id": "toolkit_022",
+      "ringkasan": "klasifikasi anonimitas menandai header proxy-connection walau sama persis dengan baseline koneksi langsung; kini hanya selisih baseline yang dinilai"
+    },
+    {
+      "id": "bug_007",
+      "toolkit_id": "toolkit_026",
+      "ringkasan": "task tidak ditemukan meninggalkan outfile kosong yang menyerupai brief sah; kini outfile dihapus sebelum exit 3"
+    }
+  ],
+  "catatan": "perbaikan file-handle (with-open) pada toolkit_022 adalah kebersihan kode, tidak dihitung sebagai bug.",
+  "dibawa_dari": "2026-12-06-r5 (isi sama; label rilis diperbarui di r6)"
+}
