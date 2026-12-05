@@ -8,6 +8,16 @@ mission note *mentioned* independent verification. It is now reported
 as ``note_marked_independent_verification_rate``. The legacy column
 name ``verified_success`` is still accepted on input so older releases
 remain auditable, but it is reported under the honest name.
+
+Blind holdout BLIND-HOLDOUT-006 (H6601-H6603): semantic
+contradictions inside one record set are anomalies, never silent
+metrics -- one ``attempt_id`` naming attempts of two different
+missions (exact or identity-folded), a mission ``completed`` with
+note-marked independent verification while its acceptance test
+recorded ``false`` (a verified-success claim its own acceptance
+evidence refutes; completed + acceptance-false without the
+verification claim remains an honest, if poor, record), and
+``autonomous=true`` beside a positive intervention count.
 """
 
 from __future__ import annotations
@@ -51,6 +61,7 @@ def audit_missions(release_dir):
     retry_total = missions_with_retry = 0
     acceptance = Counter()
     verification_levels = Counter()
+    attempt_ids = []
 
     for index, record in enumerate(records):
         mission_id = field(record, "id", "mission_id", "name", "mission")
@@ -97,9 +108,21 @@ def audit_missions(release_dir):
         acceptance["true" if acc is True else
                    "false" if acc is False else "unknown"] += 1
 
+        # H6602: completed + note-marked verification is a
+        # verified-success claim; acceptance recorded false
+        # refutes it in the same record.
+        if status in COMPLETED and marked is True and acc is False:
+            anomalies.append(
+                f"mission {mission_id} is completed with "
+                "note-marked independent verification but "
+                "acceptance_test_passed=false; verified-success "
+                "claim contradicted by its acceptance evidence")
+
         attempt = field(record, "attempt_id")
         if attempt is None or str(attempt).strip().lower() == "unknown":
             unknown_attempt += 1
+        else:
+            attempt_ids.append(str(attempt))
         criteria = field(record, "acceptance_criteria_ref",
                          "acceptance_criteria")
         if criteria is None or str(criteria).strip().lower() == "unknown":
@@ -120,6 +143,13 @@ def audit_missions(release_dir):
         else:
             intervention_total += interventions
             missions_with_intervention += interventions > 0
+            # H6603: autonomous with recorded human interventions
+            # is a contradiction, not an autonomy metric.
+            if is_autonomous is True and interventions > 0:
+                anomalies.append(
+                    f"mission {mission_id} is autonomous=true but "
+                    f"intervention_count={interventions}; autonomy "
+                    "claim contradicted by recorded interventions")
 
         retries = parse_count(field(
             record, "retry_count", "retries", "attempts_retried"))
@@ -150,6 +180,21 @@ def audit_missions(release_dir):
     duplicate_ids = sorted(i for i, c in Counter(ids).items() if c > 1)
     for mission_id in duplicate_ids:
         anomalies.append(f"duplicate mission id: {mission_id}")
+    # H6601: one attempt_id is one attempt; the same id on two
+    # missions (exact or identity-folded) makes attempt-level
+    # evidence ambiguous, however honest each row looks alone.
+    duplicate_attempt_ids = sorted(
+        i for i, c in Counter(attempt_ids).items() if c > 1)
+    for attempt_id in duplicate_attempt_ids:
+        anomalies.append(
+            f"duplicate attempt_id across missions: {attempt_id}; "
+            "one attempt identity must not name two missions")
+    for variants in case_variant_groups(attempt_ids):
+        anomalies.append(
+            "case-variant/whitespace-variant duplicate attempt_id: "
+            + ", ".join(repr(v) for v in variants)
+            + "; ids differing only by case/whitespace are "
+            "ambiguous evidence")
     # H4604: M1/m1 are one identity to case-insensitive readers.
     case_variant_ids = case_variant_groups(ids)
     for variants in case_variant_ids:

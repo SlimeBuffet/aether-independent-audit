@@ -90,6 +90,21 @@ fake heading) is not auditable evidence, and ``duplicate`` status
 closes a finding only with a ``duplicate_of`` reference to another,
 non-duplicate finding in the same dataset -- an unreferenced
 duplicate claim, critical or otherwise, stays open.
+
+Blind holdout BLIND-HOLDOUT-006 (H6201-H6210): narrow scope is also
+recognised as "limited/restricted to ..." and Indonesian
+"khusus/terbatas/sebatas ..." (and a bare security-folder scope
+with no full-scope wording); exclusion admissions include "left
+unexamined" and "tidak ditinjau" and kin; exclusion paths are
+percent-decoded (repeatedly) before the traversal check, so
+``%2e%2e/...`` escapes exactly like ``../...``; contradictory
+completeness shadow fields (``files_unscanned=5`` or
+``scan_complete=false`` beside full-coverage numbers, and declared
+coverage rates disagreeing with the counts) are anomalies, never
+ignored; finding ids fold NFKC/zero-width variants to one identity
+(see ``_common.fold_id``) and an id carrying invisible format
+characters is not auditable evidence; an anchor reference repeating
+its own digest is self-reference (see ``_common``).
 """
 
 from __future__ import annotations
@@ -97,6 +112,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from urllib.parse import unquote
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -104,14 +120,16 @@ try:
     from ._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
                           DuplicateJSONKeyError, ExcessiveNestingError,
                           canonical_digest, case_variant_groups, field,
-                          fold_id, load_domain, parse_bool, parse_count,
+                          fold_id, has_format_chars, load_domain,
+                          parse_bool, parse_count, parse_number,
                           rate, result, strict_json_loads,
                           validate_external_anchor)
 except ImportError:  # pragma: no cover
     from _common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
                          DuplicateJSONKeyError, ExcessiveNestingError,
                          canonical_digest, case_variant_groups, field,
-                         fold_id, load_domain, parse_bool, parse_count,
+                         fold_id, has_format_chars, load_domain,
+                         parse_bool, parse_count, parse_number,
                          rate, result, strict_json_loads,
                          validate_external_anchor)
 
@@ -136,18 +154,29 @@ _IN_SCOPE_RE = re.compile(
     r"in[-\s]?scope|dalam\s+(?:scope|cakupan)|berkas\s+dalam|"
     r"files?\s+in\s+(?:the\s+)?scope", re.IGNORECASE)
 _UNSCANNED_RE = re.compile(
-    r"not\s+(?:scanned|covered|included|inspected|checked|examined)|"
-    r"never\s+(?:inspected|scanned|checked|examined|covered)|"
-    r"unscanned|uninspected|unchecked|skipped|omitted|"
-    r"left\s+out|excluded\s+from\s+(?:the\s+)?scan|"
+    r"not\s+(?:scanned|covered|included|inspected|checked|examined|"
+    r"reviewed|audited|verified|seen|read|looked\s+at)|"
+    r"never\s+(?:inspected|scanned|checked|examined|covered|"
+    r"reviewed|audited|verified|seen|read)|"
+    r"unscanned|uninspected|unchecked|unexamined|unreviewed|"
+    r"unaudited|unverified|skipped|omitted|"
+    # H6203: "left unexamined" admits what "not examined" admits.
+    r"left\s+(?:un\w+|out|aside)|"
+    r"excluded\s+from\s+(?:the\s+)?scan|"
     r"missing\s+from\s+(?:the\s+)?scan|"
-    r"tidak\s+(?:di)?(?:pindai|periksa|scan|cek)|"
-    r"belum\s+(?:di)?(?:pindai|periksa|scan|cek)|"
-    r"tanpa\s+(?:di)?(?:pindai|periksa)|dilewati|dilewatkan|"
+    # H6204: "tidak ditinjau" and kin (tinjau/ulas/audit/teliti).
+    r"tidak\s+(?:di)?(?:pindai|periksa|scan|cek|tinjau|ulas|audit|"
+    r"teliti|baca|verifikasi)|"
+    r"belum\s+(?:di)?(?:pindai|periksa|scan|cek|tinjau|ulas|audit|"
+    r"teliti|baca|verifikasi)|"
+    r"tanpa\s+(?:di)?(?:pindai|periksa|tinjau|ulas|audit|teliti)|"
+    r"dilewati|dilewatkan|"
     r"terlewatkan|dilompati|tidak\s+ikut\s+(?:di)?(?:pindai|periksa|scan)|"
     r"bypass\w*|not\s+part\s+of\s+(?:the\s+)?scan|"
     r"dihilangkan|terlewat|tidak\s+tercakup|belum\s+tercakup|"
-    r"tidak\s+terperiksa|belum\s+terperiksa",
+    r"tidak\s+terperiksa|belum\s+terperiksa|"
+    r"tidak\s+tertinjau|belum\s+tertinjau|luput\s+(?:dari\s+)?"
+    r"(?:pindai|periksa|tinjau|scan)",
     re.IGNORECASE)
 
 # H3207: no real scan universe in this program approaches ten
@@ -159,7 +188,15 @@ MAX_PLAUSIBLE_FILES = 10_000_000
 EARLIEST_PLAUSIBLE_SCAN = datetime(2020, 1, 1, tzinfo=timezone.utc)
 # H3202/H3208: scope wording vs coverage claims.
 _NARROW_SCOPE_RE = re.compile(
-    r"\b(?:hanya|only|solely|just)\b[^.]{0,40}?"
+    # H6202: "khusus folder keamanan", "terbatas pada direktori
+    # keamanan", "sebatas folder ..." limit exactly like "hanya".
+    r"\b(?:hanya|khusus|terbatas|sebatas|cuma|only|solely|just|"
+    r"exclusively)\b[^.]{0,40}?"
+    r"\b(?:readme|satu\s+berkas|one\s+file|single\s+file|"
+    r"berkas\s+tunggal|folder|directory|direktori|subfolder|"
+    r"subdirectory|security|keamanan)\b"
+    # H6201: "limited to the security directory" and kin.
+    r"|\b(?:limited|restricted|confined|scoped)\s+to\b[^.]{0,40}?"
     r"\b(?:readme|satu\s+berkas|one\s+file|single\s+file|"
     r"berkas\s+tunggal|folder|directory|direktori|subfolder|"
     r"subdirectory|security|keamanan)\b"
@@ -168,8 +205,17 @@ _NARROW_SCOPE_RE = re.compile(
     r"|\b(?:readme|folder|directory|direktori|subfolder|"
     r"subdirectory|security|keamanan|satu\s+berkas|one\s+file|"
     r"single\s+file|berkas\s+tunggal)\b[^.]{0,40}?"
-    r"\b(?:only|saja|semata)\b"
+    r"\b(?:only|saja|semata|khusus)\b"
     r"|\breadme[- ]only\b", re.IGNORECASE)
+# H6201/H6202 kin: a scope naming just the security folder/
+# directory, with no limiting word and no full-scope wording, is
+# still a narrow claim beside full-coverage numbers. (With
+# full-scope wording -- "seluruh repo termasuk folder keamanan" --
+# the phrase is an inclusion mention, not the scope.)
+_SECURITY_FOLDER_SCOPE_RE = re.compile(
+    r"\b(?:security|keamanan)\s+(?:folder|directory|direktori)\b"
+    r"|\b(?:folder|directory|direktori)\s+(?:security|keamanan)\b",
+    re.IGNORECASE)
 _FULL_SCOPE_RE = re.compile(
     r"\b(?:seluruh|semua|entire|whole|full|complete|every|all)\b"
     r"[^.]{0,40}?"
@@ -206,10 +252,21 @@ def _exclusion_path_escapes(path_text):
         component = component.strip()
         if not component:
             continue
-        if (component.startswith(("/", "\\", "~/"))
-                or component == "~"
-                or re.match(r"^[A-Za-z]:([\\/]|$)", component)
-                or ".." in re.split(r"[/\\]", component)):
+        # H6205: percent-encoding does not launder traversal --
+        # "%2e%2e/%2e%2e/etc" is "../../etc" to every URL/path
+        # consumer. Decode repeatedly (double encoding included)
+        # before judging the path.
+        decoded = component
+        for _ in range(5):
+            unquoted = unquote(decoded)
+            if unquoted == decoded:
+                break
+            decoded = unquoted
+        if (decoded.startswith(("/", "\\", "~/"))
+                or decoded == "~"
+                or "\x00" in decoded
+                or re.match(r"^[A-Za-z]:([\\/]|$)", decoded)
+                or ".." in re.split(r"[/\\]", decoded)):
             return component
     return None
 
@@ -366,6 +423,91 @@ def _check_shadow_count_fields(manifest, anomalies):
                 + "; alias fields for one quantity must agree")
 
 
+# H6206/H6207: completeness shadow fields. A manifest claiming
+# files_scanned == files_in_scope beside files_unscanned=5 or
+# scan_complete=false makes two contradictory coverage claims;
+# reading the convenient numbers and ignoring the admission is how
+# incomplete scans PASS. Declared coverage rates must likewise
+# agree with the counts they summarise.
+_UNSCANNED_COUNT_FIELDS = (
+    "files_unscanned", "unscanned_files", "files_not_scanned",
+    "not_scanned_files", "unscanned_count", "unscanned_in_scope",
+    "files_missing", "missing_files", "files_remaining",
+    "remaining_files", "files_pending", "pending_files")
+_COMPLETE_FIELDS = (
+    "scan_complete", "complete", "coverage_complete",
+    "fully_scanned", "scan_completed", "is_complete")
+_COVERAGE_FRACTION_FIELDS = ("coverage_rate", "coverage")
+_COVERAGE_PERCENT_FIELDS = ("coverage_percent",
+                            "coverage_percentage")
+
+
+def _check_completeness_shadow_fields(manifest, scanned, in_scope,
+                                      anomalies):
+    shortfall = None
+    if scanned is not None and in_scope is not None:
+        shortfall = in_scope - scanned
+    for key in _UNSCANNED_COUNT_FIELDS:
+        if key not in manifest:
+            continue
+        declared = parse_count(manifest[key])
+        if declared is None:
+            anomalies.append(
+                f"security scan manifest {key} is not a valid "
+                f"count: {manifest[key]!r}; malformed shadow "
+                "field claim")
+        elif shortfall is not None and declared != shortfall:
+            anomalies.append(
+                f"security scan manifest {key}={declared} "
+                f"contradicts files_scanned={scanned}/"
+                f"files_in_scope={in_scope} (shortfall "
+                f"{shortfall}); contradictory coverage claims, "
+                "the unscanned admission must not be ignored")
+    for key in _COMPLETE_FIELDS:
+        if key not in manifest:
+            continue
+        declared = parse_bool(manifest[key])
+        if declared is None:
+            anomalies.append(
+                f"security scan manifest {key} is not a boolean: "
+                f"{manifest[key]!r}; malformed shadow field claim")
+        elif declared is False:
+            anomalies.append(
+                f"security scan manifest {key}=false admits the "
+                "scan is incomplete beside files_scanned="
+                f"{scanned}/files_in_scope={in_scope}; incomplete "
+                "by admission, not PASS")
+        elif shortfall:
+            anomalies.append(
+                f"security scan manifest {key}=true contradicts "
+                f"files_scanned={scanned} < files_in_scope="
+                f"{in_scope}; contradictory coverage claims")
+    if scanned is not None and in_scope:
+        actual = scanned / in_scope
+        for key in _COVERAGE_FRACTION_FIELDS:
+            if key not in manifest:
+                continue
+            declared = parse_number(manifest[key])
+            if declared is None or abs(declared - actual) > 0.01:
+                anomalies.append(
+                    f"security scan manifest {key}="
+                    f"{manifest[key]!r} contradicts recomputed "
+                    f"coverage {actual} from files_scanned="
+                    f"{scanned}/files_in_scope={in_scope}; shadow "
+                    "coverage claim must agree with the counts")
+        for key in _COVERAGE_PERCENT_FIELDS:
+            if key not in manifest:
+                continue
+            declared = parse_number(manifest[key])
+            if declared is None or abs(declared - actual * 100) > 1:
+                anomalies.append(
+                    f"security scan manifest {key}="
+                    f"{manifest[key]!r} contradicts recomputed "
+                    f"coverage {actual * 100}% from files_scanned="
+                    f"{scanned}/files_in_scope={in_scope}; shadow "
+                    "coverage claim must agree with the counts")
+
+
 def _normalise_file_list(entries):
     normalised = []
     for entry in entries:
@@ -506,6 +648,8 @@ def _scan_coverage(release_dir, anomalies):
     in_scope = parse_count(manifest.get("files_in_scope",
                                         manifest.get(
                                             "package_files_in_manifest")))
+    _check_completeness_shadow_fields(manifest, scanned, in_scope,
+                                      anomalies)
     # D04-001: manifest numbers are self-attested; recompute what can
     # be recomputed from disk and cross-check internal consistency.
     dataset_files = sorted(
@@ -634,7 +778,9 @@ def _scan_coverage(release_dir, anomalies):
                     "scan evidence")
     # H3202/H3208: scope wording must match the coverage claim.
     if isinstance(scope, str) and scope.strip():
-        if _NARROW_SCOPE_RE.search(scope) and (
+        if (_NARROW_SCOPE_RE.search(scope) or (
+                _SECURITY_FOLDER_SCOPE_RE.search(scope)
+                and not _FULL_SCOPE_RE.search(scope))) and (
                 (in_scope or 0) > 1 or (scanned or 0) > 1):
             anomalies.append(
                 f"security scan manifest scope declares a narrow "
@@ -778,6 +924,15 @@ def audit_security(release_dir):
                     "security finding id contains control "
                     f"character(s): {str(finding_id)!r}; "
                     "newline/heading injection in an id is not "
+                    "auditable evidence")
+            elif has_format_chars(finding_id):
+                # H6209: zero-width/format characters are invisible
+                # in every renderer; an id carrying one masquerades
+                # as the same id without it.
+                anomalies.append(
+                    "security finding id contains invisible "
+                    f"format character(s): {str(finding_id)!r}; "
+                    "zero-width characters in an id are not "
                     "auditable evidence")
 
         severity_raw = field(record, "severity", "level", default="")

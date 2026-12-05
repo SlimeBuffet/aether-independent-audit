@@ -36,6 +36,17 @@ harmless). A dataset file that is a symlink resolving outside the
 release tree is outside content wearing release clothing and FAILs,
 however honest its records.
 
+Blind holdout BLIND-HOLDOUT-006 (H6208/H6209/H6210/H6606): identity
+folding is Unicode-aware -- NFKC compatibility variants (fullwidth
+``Ｆ1``) and zero-width/format characters (``F<ZWSP>1``) fold to the
+same identity as ``F1``, never a second finding/node/mission. An
+external anchor whose reference merely repeats its own digest (or
+the digest it is meant to bind) points at itself, not outside the
+claim, and FAILs. A JSON container's sibling ``meta``/summary block
+declaring a total or mean contradicting the records beside it is a
+shadow aggregate, and a second list-of-objects sibling is a shadow
+dataset; neither is silently ignored.
+
 External anchor (H4201/H4208/H4610): a self-attested manifest or
 SHA256SUMS can never prove its own authenticity offline -- an
 invented 40-hex SHA is indistinguishable from a real one. The honest
@@ -58,6 +69,7 @@ import io
 import json
 import math
 import re
+import unicodedata
 from pathlib import Path
 
 EXTENSIONS = (".csv", ".jsonl", ".json")
@@ -263,6 +275,15 @@ def read_records(path):
                             f"and {other!r} ({len(value[other])} "
                             "records); two datasets in one file, only "
                             "one would be audited")
+                # H6606: siblings of the record list are claims
+                # about the same dataset. A second list of objects
+                # under any other key is a shadow dataset; a
+                # meta/summary block (or top-level total) declaring
+                # counts/means contradicting the records beside it
+                # is a shadow aggregate. Neither is ignored just
+                # because the auditor reads "records".
+                errors.extend(_container_sibling_errors(
+                    value, chosen, containers, path))
                 value = chosen
             else:
                 value = [value]
@@ -291,6 +312,78 @@ def _canonical_records(records):
              "" if v is None else str(v).strip().lower())
             for k, v in record.items())))
     return canonical
+
+
+_META_KEYS = {"meta", "metadata", "summary", "stats", "statistics",
+              "aggregates", "totals", "ringkasan"}
+_META_TOTAL_KEYS = {"total", "count", "n", "record_count",
+                    "records_count", "total_records", "records",
+                    "jumlah", "total_count"}
+_META_MEAN_KEYS = {"mean", "average", "mean_score", "average_score",
+                   "rata_rata", "rerata"}
+
+
+def _meta_block_errors(block, label, records, path):
+    """Contradictions between a declared meta block and *records*."""
+    errors = []
+    if not isinstance(block, dict):
+        return errors
+    for key, declared in block.items():
+        folded = str(key).strip().lower()
+        number = parse_number(declared)
+        if number is None or not math.isfinite(number):
+            continue
+        if folded in _META_TOTAL_KEYS:
+            if number != len(records):
+                errors.append(
+                    f"{path}: {label}.{key}={declared!r} contradicts "
+                    f"the {len(records)} records in the same file; "
+                    "shadow aggregate must not ride on honest records")
+        elif folded in _META_MEAN_KEYS:
+            scores = [parse_number(field(r, "score", "value",
+                                         "rating"))
+                      for r in records if isinstance(r, dict)]
+            scores = [s for s in scores if s is not None]
+            if scores:
+                actual = sum(scores) / len(scores)
+                # A declared mean rounded to an integer may differ
+                # by up to 0.5; beyond that it describes other data.
+                if abs(number - actual) > 0.51:
+                    errors.append(
+                        f"{path}: {label}.{key}={declared!r} "
+                        f"contradicts the recomputed mean {actual} "
+                        f"of the {len(scores)} scored records in "
+                        "the same file; shadow aggregate must not "
+                        "ride on honest records")
+    return errors
+
+
+def _container_sibling_errors(container, chosen, containers, path):
+    """H6606: shadow datasets/aggregates beside a record list."""
+    errors = []
+    records = [r for r in chosen if isinstance(r, dict)]
+    for key, sibling in container.items():
+        if key in containers:
+            continue
+        folded = str(key).strip().lower()
+        if isinstance(sibling, list) and sibling and all(
+                isinstance(item, dict) for item in sibling):
+            if _canonical_records(sibling) != \
+                    _canonical_records(records) or \
+                    len(sibling) != len(chosen):
+                errors.append(
+                    f"{path}: contradictory record list under "
+                    f"sibling key {key!r} ({len(sibling)} records) "
+                    f"beside {containers[0]!r} ({len(chosen)} "
+                    "records); two datasets in one file, only one "
+                    "would be audited")
+        elif folded in _META_KEYS:
+            errors.extend(_meta_block_errors(
+                sibling, key, records, path))
+        elif folded in _META_TOTAL_KEYS:
+            errors.extend(_meta_block_errors(
+                {key: sibling}, "container", records, path))
+    return errors
 
 
 def load_domain(release_dir, domain, stems):
@@ -451,10 +544,20 @@ def validate_external_anchor(anchor, expected_digest,
         problems.append(
             "external_anchor.reference is missing or too short to "
             f"identify an external publication: {reference!r}")
-    elif reference.strip() in {str(r) for r in forbidden_references}:
+    elif reference.strip().lower() in {
+            str(r).strip().lower() for r in forbidden_references}:
         problems.append(
             "external_anchor.reference merely repeats a claimed "
             "commit SHA; an anchor must point outside the claim")
+    elif reference.strip().lower() in {
+            str(anchor.get("digest_sha256", "")).strip().lower(),
+            str(expected_digest or "").strip().lower()} - {""}:
+        # H6210: a reference equal to the digest it anchors points
+        # at the claim itself; self-reference is not publication.
+        problems.append(
+            "external_anchor.reference merely repeats the digest "
+            "it anchors; an anchor must point outside the claim, "
+            "not at itself")
     if expected_digest is not None:
         digest = anchor.get("digest_sha256")
         if not (isinstance(digest, str)
@@ -471,13 +574,33 @@ def validate_external_anchor(anchor, expected_digest,
     return problems
 
 
-def fold_id(value):
-    """Canonical identity fold: whitespace-collapsed, lower-cased.
+# Zero-width / format / bidi-control characters: invisible in every
+# renderer, so an id carrying one is indistinguishable from the same
+# id without it (H6209). They never carry identity.
+_FORMAT_CHARS = frozenset(
+    "\u00ad\u180e\u200b\u200c\u200d\u200e\u200f"
+    "\u202a\u202b\u202c\u202d\u202e\u2060\u2061\u2062\u2063\u2064"
+    "\u2066\u2067\u2068\u2069\ufeff")
 
-    Ids that fold to the same key are one identity (H5605/H5606);
-    see :func:`case_variant_groups`.
+
+def has_format_chars(value):
+    """True when *value* carries invisible format characters."""
+    return any(ch in _FORMAT_CHARS for ch in str(value))
+
+
+def fold_id(value):
+    """Canonical identity fold.
+
+    Whitespace-collapsed and case-folded (H5605/H5606), NFKC
+    compatibility-normalised so fullwidth/ligature variants fold to
+    their ASCII identity (H6208: ``Ｆ1`` is ``F1``), and stripped
+    of zero-width/format characters (H6209: ``F<ZWSP>1`` is ``F1``).
+    Ids that fold to the same key are one identity; see
+    :func:`case_variant_groups`.
     """
-    return " ".join(str(value).split()).lower()
+    text = unicodedata.normalize("NFKC", str(value))
+    text = "".join(ch for ch in text if ch not in _FORMAT_CHARS)
+    return " ".join(text.split()).casefold()
 
 
 def case_variant_groups(ids):

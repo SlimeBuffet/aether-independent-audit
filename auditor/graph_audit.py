@@ -12,7 +12,15 @@ contains hundreds, so direction alone is not duplication.
 Blind holdout BLIND-HOLDOUT-005 (H5605/H5609): the same identity
 fold covers whitespace (``node-a``/`` node-a`` are one node, not
 two connected nodes), and an empty graph -- header-only nodes/edges,
-zero nodes or zero edges -- is missing evidence, never a PASS."""
+zero nodes or zero edges -- is missing evidence, never a PASS.
+
+Blind holdout BLIND-HOLDOUT-006 (H6607): identity type confusion is
+an anomaly -- a node id recorded as JSON integer ``123`` and an
+edge source recorded as string ``"123"`` are not silently the same
+node via ``str()`` coercion; ids and edge endpoints must be
+strings. The identity fold also covers NFKC/zero-width variants
+(H6208/H6209, see ``_common.fold_id``), and a node id carrying
+invisible format characters is not auditable evidence."""
 
 from __future__ import annotations
 
@@ -20,9 +28,11 @@ from collections import Counter
 from pathlib import Path
 
 try:  # package import (python -m auditor.run_all) and script import
-    from ._common import field, fold_id, load_domain, rate, result
+    from ._common import (field, fold_id, has_format_chars,
+                          load_domain, rate, result)
 except ImportError:  # pragma: no cover - exercised via CLI script path
-    from _common import field, fold_id, load_domain, rate, result
+    from _common import (field, fold_id, has_format_chars,
+                         load_domain, rate, result)
 
 
 def audit_graph(release_dir):
@@ -57,12 +67,25 @@ def audit_graph(release_dir):
         if node_id is None:
             anomalies.append(f"graph node #{index} has no id")
             continue
+        if not isinstance(node_id, str):
+            # H6607: integer 123 is not string "123"; coercing
+            # both to one identity hides a type-confused dataset.
+            anomalies.append(
+                f"graph node #{index} id is not a string: "
+                f"{node_id!r} ({type(node_id).__name__}); "
+                "non-string ids are type-confused identity "
+                "evidence")
         if any(ord(ch) < 32 or ord(ch) == 127
                for ch in str(node_id)):
             anomalies.append(
                 f"graph node id contains control character(s): "
                 f"{str(node_id)!r}; newline/heading injection in an "
                 "id is not auditable evidence")
+        elif has_format_chars(node_id):
+            anomalies.append(
+                "graph node id contains invisible format "
+                f"character(s): {str(node_id)!r}; zero-width "
+                "characters in an id are not auditable evidence")
         node_ids.append(str(node_id))
         node_type = field(node, "node_type", "type", "kind", "category", default="unknown")
         node_types[str(node_type)] += 1
@@ -100,6 +123,16 @@ def audit_graph(release_dir):
             invalid_edges += 1
             anomalies.append(f"graph edge #{index} lacks source/target")
             continue
+        if not isinstance(source, str) or \
+                not isinstance(target, str):
+            # H6607: endpoints must be string ids, not numbers
+            # coerced into identity with string node ids.
+            invalid_edges += 1
+            anomalies.append(
+                f"graph edge #{index} source/target is not a "
+                f"string id: source={source!r} target={target!r}; "
+                "non-string endpoints are type-confused identity "
+                "evidence")
         source, target, relation = str(source), str(target), str(relation)
         edge_types[relation] += 1
         edge_keys.append((source, target, relation))

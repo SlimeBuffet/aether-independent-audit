@@ -44,11 +44,24 @@ aggregate rows never create evidence of their own.
 A NOT_RUN row for an unknown toolkit is still counted in
 ``per_case.not_run`` -- unknown ownership must not hide it. Duplicate
 JSON keys in test results are rejected by the shared strict loader.
+
+Blind holdout BLIND-HOLDOUT-006 (H6604/H6605): aggregate rows cannot
+disguise themselves by relabelling. ``granularity`` synonyms
+(``aggregated``, ``summary``, ``rollup`` ...) are aggregate, an
+unrecognised granularity value is an anomaly, and any row carrying
+the aggregate count fields ``tests_run``/``tests_passed`` (aggregate
+fields per the data dictionary) is audited as an aggregate row
+whatever its label -- a 100/100 row must not count as one passed
+case. An aggregate whose scope names known toolkit(s) other than
+its ``toolkit_id`` disagrees with itself and FAILs; a scope naming
+exactly one known toolkit bounds the aggregate by that toolkit's
+per-case evidence even without ``toolkit_id``.
 """
 
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -63,6 +76,15 @@ PASSED = {"pass", "passed", "ok", "success", "succeeded", "green"}
 FAILED = {"fail", "failed", "error", "failure", "red"}
 SKIPPED = {"skip", "skipped", "ignored", "xfail"}
 NOT_RUN = {"not_run", "not run", "not-run", "notrun"}
+# H6604: granularity vocabulary. Anything outside both sets is an
+# unrecognised label, never a silent per-case row.
+AGGREGATE_GRANULARITIES = {
+    "aggregate", "aggregated", "aggregation", "summary",
+    "summarised", "summarized", "rollup", "roll_up", "total",
+    "totals", "combined", "overall", "suite", "suite_total"}
+PER_CASE_GRANULARITIES = {
+    "", "case", "per_case", "percase", "individual", "test_case",
+    "single", "per_test", "test"}
 
 
 def _bucket():
@@ -118,7 +140,25 @@ def audit_toolkits(release_dir):
     aggregate_sources = []
     aggregate_rows = []
     for index, test in enumerate(tests):
-        if str(test.get("granularity", "")).strip().lower() == "aggregate":
+        granularity = str(test.get("granularity", "") or "") \
+            .strip().lower().replace(" ", "_").replace("-", "_")
+        # H6604: tests_run/tests_passed are aggregate-record
+        # fields; a row carrying them is an aggregate claim
+        # whatever granularity label it wears ("aggregated", or
+        # even "case"). Counting it as one passed case would let
+        # a 100/100 claim ride on a handful of per-case rows.
+        aggregate_shaped = "tests_run" in test and \
+            "tests_passed" in test
+        if granularity in AGGREGATE_GRANULARITIES or \
+                aggregate_shaped:
+            if aggregate_shaped and \
+                    granularity not in AGGREGATE_GRANULARITIES:
+                anomalies.append(
+                    f"test result row #{index} carries aggregate "
+                    "counts tests_run/tests_passed but granularity="
+                    f"{test.get('granularity')!r}; aggregate rows "
+                    "must be labelled aggregate, not disguised as "
+                    "per-case rows")
             run = parse_count(test.get("tests_run"))
             ok = parse_count(test.get("tests_passed"))
             if run is None or ok is None or ok > run:
@@ -144,8 +184,27 @@ def audit_toolkits(release_dir):
                 anomalies.append(
                     f"aggregate test row #{index} references "
                     f"unknown toolkit: {toolkit_ref!r}")
+            # H6605: scope and toolkit_id must agree about whose
+            # aggregate this is. A scope naming known toolkit(s)
+            # other than (or besides) toolkit_id is a
+            # self-contradictory attribution, even when the
+            # counts fit the toolkit_id bound.
+            scope_named = sorted(
+                tid for tid in known_ids
+                if re.search(r"(?<![\w-])" + re.escape(tid) +
+                             r"(?![\w-])", scope_text,
+                             re.IGNORECASE))
+            if toolkit_ref is not None and scope_named and \
+                    scope_named != [str(toolkit_ref)]:
+                anomalies.append(
+                    f"aggregate test row #{index} scope "
+                    f"{scope_text!r} names toolkit(s) "
+                    f"{scope_named} but toolkit_id="
+                    f"{toolkit_ref!r}; scope and toolkit_id "
+                    "disagree about the aggregate's owner")
             aggregate_rows.append({
                 "index": index, "scope": scope_text,
+                "scope_named": scope_named,
                 "toolkit_ref": (str(toolkit_ref)
                                 if toolkit_ref is not None else None),
                 "tests_run": run, "tests_passed": ok})
@@ -189,6 +248,11 @@ def audit_toolkits(release_dir):
                 "pass_rate": rate(ok, run),
             })
             continue
+        if granularity not in PER_CASE_GRANULARITIES:
+            anomalies.append(
+                f"test result row #{index} has unrecognised "
+                f"granularity: {test.get('granularity')!r}; row "
+                "classification must not be guessed")
         toolkit_id = field(test, "toolkit_id", "toolkit", "id", "name")
         status = field(test, "status", "result", "outcome")
         label = field(test, "test", "test_name", "case", default=f"#{index}")
@@ -312,6 +376,12 @@ def audit_toolkits(release_dir):
                          for bucket in per_toolkit.values())
     for aggregate in aggregate_rows:
         named = aggregate["toolkit_ref"] or aggregate["scope"]
+        if named not in known_ids and \
+                len(aggregate.get("scope_named") or []) == 1:
+            # H6605: a scope naming exactly one known toolkit
+            # bounds the aggregate by that toolkit, toolkit_id
+            # or not.
+            named = aggregate["scope_named"][0]
         if named in known_ids:
             bound_total = per_toolkit[named]["total_cases"]
             bound_passed = per_toolkit[named]["passed"]

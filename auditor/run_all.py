@@ -57,6 +57,19 @@ silent PASS merely because ``--strict``/``--verify-hashes`` were
 omitted (without ``--strict`` the exit code remains 0 by design,
 but the summary shows the FAIL). ``--verify-hashes`` is still
 accepted for compatibility with documented commands.
+
+Blind holdout BLIND-HOLDOUT-006 (H6210/H6610): a provenance anchor
+whose ``external_anchor.reference`` merely repeats the SHA256SUMS
+digest it anchors points at itself, not outside the claim, and
+FAILs; a declared ``external_anchor.digest_sha256`` must likewise
+bind the sums on disk. ``--write-report`` refuses to write through
+any symlink component (``reports/``, the release subdirectory, or
+``metrics.json`` itself) or a hardlinked ``metrics.json``, even
+when the target stays inside the root -- overwriting another
+in-root file through a planted link is still writing somewhere
+the operator did not point at. The final write uses
+``O_NOFOLLOW`` where available so a link swapped in after the
+check is not followed either.
 """
 
 from __future__ import annotations
@@ -64,6 +77,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -300,8 +314,24 @@ def verify_hashes(release_dir, root):
             anchor = dict(anchor_doc.get("external_anchor") or {})
             # The digest binding for evidence is sha256sums_sha256
             # above; shape-check type/reference via the shared rule.
+            # H6210: the reference must not merely repeat the
+            # digest it anchors (self-reference is not external
+            # publication), and a declared anchor digest must bind
+            # the sums on disk.
             problems = validate_external_anchor(
-                anchor, expected_digest=None)
+                anchor, expected_digest=None,
+                forbidden_references=[
+                    digest for digest in (
+                        sums_digest,
+                        anchor_doc.get("sha256sums_sha256"))
+                    if isinstance(digest, str)])
+            declared_digest = anchor.get("digest_sha256")
+            if declared_digest is not None and \
+                    declared_digest != sums_digest:
+                problems.append(
+                    "external_anchor.digest_sha256 does not match "
+                    "the SHA256SUMS digest on disk; the anchor "
+                    "does not bind this provenance")
             for problem in problems:
                 anomalies.append(f"provenance anchor {problem}")
             if not problems and \
@@ -420,24 +450,38 @@ def format_summary(report):
 def write_report(report, root):
     """Write reports/<release>/metrics.json under *root*.
 
-    H4607: refuse to write through a symlinked ``reports/`` (or
-    release subdirectory, or metrics.json itself) resolving outside
-    *root*; raises ValueError instead of writing outside the tree
-    the operator pointed at.
+    H4607/H6610: refuse to write through any symlinked component
+    (``reports/``, the release subdirectory, or metrics.json
+    itself), wherever it resolves -- a metrics.json symlink to
+    another file inside the root still overwrites a file the
+    operator did not point at. A hardlinked metrics.json is
+    refused for the same reason. Raises ValueError instead of
+    writing through the link.
     """
     root = Path(root)
     path = root / "reports" / report["release"] / "metrics.json"
     root_resolved = root.resolve()
     for component in (root / "reports", path.parent, path):
         if component.is_symlink():
-            resolved = component.resolve()
-            if resolved != root_resolved and \
-                    root_resolved not in resolved.parents:
-                raise ValueError(
-                    f"refusing to write report through symlink "
-                    f"{component} -> {resolved}, outside root "
-                    f"{root_resolved}")
+            raise ValueError(
+                f"refusing to write report through symlink "
+                f"{component} -> {component.resolve()}; report "
+                "path components must not be symlinks")
+    if path.is_file() and path.stat().st_nlink > 1:
+        raise ValueError(
+            f"refusing to write report over hardlinked file "
+            f"{path} (link count {path.stat().st_nlink}); "
+            "writing would overwrite every linked name")
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Re-check after mkdir: components created above are plain
+    # directories, but a pre-existing symlinked parent was already
+    # refused; this guards the resolved location regardless.
+    for component in (root / "reports", path.parent, path):
+        if component.is_symlink():
+            raise ValueError(
+                f"refusing to write report through symlink "
+                f"{component} -> {component.resolve()}; report "
+                "path components must not be symlinks")
     if root_resolved not in path.parent.resolve().parents and \
             path.parent.resolve() != root_resolved:
         raise ValueError(
@@ -456,8 +500,19 @@ def write_report(report, root):
         "anomalies": {name: section["anomalies"]
                       for name, section in report["sections"].items()},
     }
-    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n",
-                    encoding="utf-8")
+    text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+    # H6610: O_NOFOLLOW so a symlink swapped in after the checks
+    # above is refused by the kernel, not followed.
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    try:
+        descriptor = os.open(path, flags, 0o644)
+    except OSError as exc:
+        raise ValueError(
+            f"refusing to write report to {path}: {exc}") from exc
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(text)
     return path
 
 
