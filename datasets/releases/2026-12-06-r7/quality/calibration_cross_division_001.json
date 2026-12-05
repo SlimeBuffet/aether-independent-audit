@@ -1,0 +1,46 @@
+{
+  "release": "2026-12-06-r7",
+  "label": "kalibrasi jangkar, bukan penilaian kompetensi; skor belum comparable antar-divisi",
+  "divisi": [
+    "D02 QA",
+    "D04 Cyber",
+    "D17 Backend"
+  ],
+  "kriteria": 16,
+  "evaluator_buta": 2,
+  "rubrik_dibekukan_sebelum_skor": true,
+  "kesepakatan_per_kriteria": {
+    "selisih_le_5": "14/48",
+    "selisih_6_10": "25/48",
+    "selisih_gt_10": "9/48"
+  },
+  "adjudikasi_dimensi": {
+    "D02": {
+      "Knowledge": 72.8,
+      "Implementation": 51.2,
+      "Evidence": 78.6,
+      "Adversarial": 61.8
+    },
+    "D04": {
+      "Knowledge": 73.5,
+      "Implementation": 48.8,
+      "Evidence": 73.5,
+      "Adversarial": 52.0
+    },
+    "D17": {
+      "Knowledge": 71.5,
+      "Implementation": 53.4,
+      "Evidence": 76.5,
+      "Adversarial": 56.8
+    }
+  },
+  "ambang": 85,
+  "gate": "FAIL ketiga divisi, tanpa gate diperselisihkan",
+  "aturan_adjudikasi": "selisih <=5 rata-rata; >5 skor lebih rendah; skor asli dipertahankan",
+  "temuan": [
+    "I4 re-grade independen selisih sistematis 18-20",
+    "I1 pilot nyata selisih 12-13",
+    "skor antar-evaluator belum dapat dipertukarkan"
+  ],
+  "status": "M0 UNASSESSED, plafon 94, HOLD, maks E2"
+}
