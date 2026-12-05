@@ -34,7 +34,9 @@ def write(root, rel, text):
 
 
 def manifest(release, **overrides):
-    data = {"release": release, "commit_shas": {"synthetic": "a" * 40},
+    data = {"release": release, "scope": "synthetic",
+            "scanned_at": "2026-12-01T00:00:00+00:00",
+            "commit_shas": {"synthetic": "a" * 40},
             "files_scanned": 2, "files_in_scope": 2, "exclusions": [],
             "files_scanned_by_repo": {"synthetic": 2}}
     data.update(overrides)

@@ -23,8 +23,12 @@ def write_findings(root, body):
 
 def write_manifest(root, **overrides):
     manifest = {"release": Path(root).name, "scope": "synthetic",
+                "scanned_at": "2026-12-01T00:00:00+00:00",
                 "files_scanned": 2, "files_in_scope": 2,
-                "exclusions": [], "commit_shas": {"synthetic": "0" * 40},
+                "exclusions": [],
+                # H2204: all-zero null SHA is rejected; synthetic pin.
+                "commit_shas": {"synthetic": "0123456789abcdef" * 2
+                                + "01234567"},
                 # H205: supporting evidence beyond self-attested totals.
                 "files_scanned_by_repo": {"synthetic": 2}}
     manifest.update(overrides)
