@@ -30,6 +30,17 @@ no case identity) are anomalies -- copying one PASS row ten times
 must not inflate ``passed``. Re-runs belong in separate releases or
 under distinct case ids, not as silent duplicates in one dataset.
 
+Blind holdout BLIND-HOLDOUT-005 (H5606/H5607): case identity folds
+case/whitespace (``test-a``/`` test-a`` is one case, not two PASS
+rows). An aggregate row must identify its scope (missing/empty/
+"unknown" scope, or a ``toolkit_id`` naming no known toolkit, is an
+anomaly) and its counts must be corroborated by the per-case
+evidence in the same dataset: ``tests_run``/``tests_passed`` may
+not exceed the per-case rows (for the named toolkit, or overall)
+that supposedly back them. An unattributable 100/100 aggregate
+beside a handful of per-case rows is an unverifiable claim, and
+aggregate rows never create evidence of their own.
+
 A NOT_RUN row for an unknown toolkit is still counted in
 ``per_case.not_run`` -- unknown ownership must not hide it. Duplicate
 JSON keys in test results are rejected by the shared strict loader.
@@ -42,11 +53,11 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from ._common import (case_variant_groups, field, load_domain,
-                          parse_count, rate, result)
+    from ._common import (case_variant_groups, field, fold_id,
+                          load_domain, parse_count, rate, result)
 except ImportError:  # pragma: no cover
-    from _common import (case_variant_groups, field, load_domain,
-                         parse_count, rate, result)
+    from _common import (case_variant_groups, field, fold_id,
+                         load_domain, parse_count, rate, result)
 
 PASSED = {"pass", "passed", "ok", "success", "succeeded", "green"}
 FAILED = {"fail", "failed", "error", "failure", "red"}
@@ -105,6 +116,7 @@ def audit_toolkits(release_dir):
     aggregate_not_run = 0
     per_toolkit = {}
     aggregate_sources = []
+    aggregate_rows = []
     for index, test in enumerate(tests):
         if str(test.get("granularity", "")).strip().lower() == "aggregate":
             run = parse_count(test.get("tests_run"))
@@ -115,6 +127,28 @@ def audit_toolkits(release_dir):
                     f"tests_run={test.get('tests_run')!r} "
                     f"tests_passed={test.get('tests_passed')!r}")
                 continue
+            # H5607: an aggregate claim must say what it covers.
+            scope_raw = test.get("scope")
+            scope_text = str(scope_raw).strip() \
+                if scope_raw is not None else ""
+            if not scope_text or scope_text.lower() in (
+                    "unknown", "tak dikenal", "tidak dikenal",
+                    "n/a", "none", "-"):
+                anomalies.append(
+                    f"aggregate test row #{index} has no identified "
+                    f"scope: {scope_raw!r}; an unattributable "
+                    "aggregate claim is not evidence")
+            toolkit_ref = field(test, "toolkit_id", "toolkit")
+            if toolkit_ref is not None and \
+                    str(toolkit_ref) not in known_ids:
+                anomalies.append(
+                    f"aggregate test row #{index} references "
+                    f"unknown toolkit: {toolkit_ref!r}")
+            aggregate_rows.append({
+                "index": index, "scope": scope_text,
+                "toolkit_ref": (str(toolkit_ref)
+                                if toolkit_ref is not None else None),
+                "tests_run": run, "tests_passed": ok})
             # H2601: an aggregate row's own not_run declaration is
             # honoured; 10/10 passed must not hide not_run=5.
             agg_not_run = 0
@@ -181,10 +215,13 @@ def audit_toolkits(release_dir):
         case_identity = field(test, "test_case_id", "case_id",
                               "test", "test_name", "case")
         if case_identity is not None:
-            case_key = (toolkit_id, str(case_identity))
+            # H5606: "test-a" and " test-a" are one case identity.
+            case_key = (fold_id(toolkit_id), fold_id(case_identity))
         else:
-            case_key = (toolkit_id, json.dumps(
-                test, sort_keys=True, default=str))
+            case_key = (fold_id(toolkit_id), json.dumps(
+                {str(k): (fold_id(v) if isinstance(v, str) else v)
+                 for k, v in test.items()},
+                sort_keys=True, default=str))
         seen_case_keys[case_key] += 1
         if seen_case_keys[case_key] > 1:
             duplicate_case_rows += 1
@@ -266,6 +303,34 @@ def audit_toolkits(release_dir):
             f"{len(without_evidence)} toolkits have no per-case test "
             "evidence (UNKNOWN_NO_EVIDENCE, not PASS): "
             + ", ".join(without_evidence))
+    # H5607: aggregate counts must be corroborated by per-case
+    # evidence in the same dataset. A scope/toolkit naming a known
+    # toolkit is bounded by that toolkit's rows; any other scope
+    # is bounded by all per-case rows. Beyond that, the aggregate
+    # is an unverifiable claim riding on a PASS it did not earn.
+    total_per_case = sum(bucket["total_cases"]
+                         for bucket in per_toolkit.values())
+    for aggregate in aggregate_rows:
+        named = aggregate["toolkit_ref"] or aggregate["scope"]
+        if named in known_ids:
+            bound_total = per_toolkit[named]["total_cases"]
+            bound_passed = per_toolkit[named]["passed"]
+            bound_label = f"toolkit {named}"
+        else:
+            bound_total = total_per_case
+            bound_passed = passed
+            bound_label = "the dataset"
+        if aggregate["tests_run"] > bound_total or \
+                aggregate["tests_passed"] > bound_passed:
+            anomalies.append(
+                f"aggregate test row #{aggregate['index']} "
+                f"(scope {aggregate['scope']!r}) claims "
+                f"tests_passed={aggregate['tests_passed']}/"
+                f"tests_run={aggregate['tests_run']}, exceeding "
+                f"the per-case evidence for {bound_label} "
+                f"({bound_passed} passed of {bound_total} cases); "
+                "an aggregate beyond its per-case corroboration "
+                "is unverifiable and must not PASS")
 
     metrics = {
         "toolkit_count": len(toolkits),

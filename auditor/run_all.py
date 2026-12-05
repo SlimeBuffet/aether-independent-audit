@@ -45,6 +45,18 @@ is not verifiable offline. ``--strict`` implies ``--verify-hashes``:
 a strict run must not PASS over a tampered dataset merely because
 hash verification was not separately requested. ``--write-report``
 refuses to write through a ``reports/`` symlink escaping the root.
+
+Blind holdout BLIND-HOLDOUT-005 (H5604/H5610): a second, different
+``SHA256SUMS`` at the release root beside the honest
+``provenance/SHA256SUMS`` is contradictory shadow provenance, even
+when the honest sums cover it and the anchor is updated -- two
+provenance claims, one audited, is an anomaly (byte-identical
+duplicates are harmless). Hash verification is no longer opt-in:
+the CLI always verifies, so a tampered dataset can never print a
+silent PASS merely because ``--strict``/``--verify-hashes`` were
+omitted (without ``--strict`` the exit code remains 0 by design,
+but the summary shows the FAIL). ``--verify-hashes`` is still
+accepted for compatibility with documented commands.
 """
 
 from __future__ import annotations
@@ -144,6 +156,24 @@ def verify_hashes(release_dir, root):
             "anomaly_count": 0,
         }
     missing, anomalies = [], []
+    # H5604: shadow provenance. Both accepted locations present
+    # with different bytes means the release carries two
+    # contradictory provenance claims and only one was audited,
+    # however consistently the honest one covers the shadow.
+    provenance_sums = release_dir / "provenance" / "SHA256SUMS"
+    root_sums = release_dir / "SHA256SUMS"
+    if (provenance_sums.is_file() or provenance_sums.is_symlink()) \
+            and (root_sums.is_file() or root_sums.is_symlink()):
+        try:
+            identical = provenance_sums.read_bytes() == \
+                root_sums.read_bytes()
+        except OSError:
+            identical = False
+        if not identical:
+            anomalies.append(
+                "shadow SHA256SUMS at the release root contradicts "
+                "provenance/SHA256SUMS; two provenance claims in "
+                "one release, only one audited")
     # H4608: provenance that is a symlink out of the release is
     # outside content wearing release clothing.
     release_resolved = release_dir.resolve()
@@ -341,16 +371,21 @@ def run_audit(release, root, verify=True):
     if verify:
         sections["evidence_integrity"] = verify_hashes(release_dir, root)
     else:
-        # Not requested: report presence only, clearly labelled.
+        # H5610: unverified provenance is unknown, never PASS.
+        # Presence of a sums file proves nothing about the dataset
+        # matching it.
         sums = find_sha256sums(release_dir, root)
         sections["evidence_integrity"] = {
-            "status": "PASS" if sums else "FAIL",
-            "metrics": {"verified": 0, "hash_verification": "not requested",
+            "status": "FAIL",
+            "metrics": {"verified": 0,
+                        "hash_verification": "not performed",
                         "sha256sums": str(sums) if sums else None},
             "missing": [] if sums else ["provenance/SHA256SUMS"],
-            "anomalies": [],
+            "anomalies": [
+                "hash verification not performed; evidence "
+                "integrity is unknown and must not PASS"],
             "missing_count": 0 if sums else 1,
-            "anomaly_count": 0,
+            "anomaly_count": 1,
         }
     missing_count = sum(s["missing_count"] for s in sections.values())
     anomaly_count = sum(s["anomaly_count"] for s in sections.values())
@@ -434,11 +469,12 @@ def main(argv=None):
     parser.add_argument("--root", default=".",
                         help="repository root (default: current directory)")
     parser.add_argument("--verify-hashes", action="store_true",
-                        help="verify provenance/SHA256SUMS entries")
+                        help="verify provenance/SHA256SUMS entries "
+                             "(always performed; flag kept for "
+                             "compatibility)")
     parser.add_argument("--strict", action="store_true",
                         help="exit non-zero on FAIL, missing evidence, "
-                             "or unresolved anomalies; implies "
-                             "--verify-hashes")
+                             "or unresolved anomalies")
     parser.add_argument("--write-report", action="store_true",
                         help="write reports/<release>/metrics.json")
     parser.add_argument("--verbose", action="store_true",
@@ -448,11 +484,11 @@ def main(argv=None):
     if not RELEASE_PATTERN.match(args.release) or ".." in args.release:
         parser.error(f"invalid release identifier: {args.release!r}")
 
-    # H4601: --strict implies --verify-hashes. A strict run that
-    # PASSes over a tampered dataset because hash verification was
-    # not separately requested is a false PASS.
-    report = run_audit(args.release, Path(args.root),
-                       verify=args.verify_hashes or args.strict)
+    # H4601/H5610: hash verification is always performed. A run
+    # that PASSes over a tampered dataset because --strict /
+    # --verify-hashes were omitted is a false PASS; without
+    # --strict the exit code stays 0 but the summary shows FAIL.
+    report = run_audit(args.release, Path(args.root), verify=True)
     print(format_summary(report))
     if args.verbose:
         for name, section in report["sections"].items():

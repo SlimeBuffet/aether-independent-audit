@@ -7,7 +7,12 @@ consumer (including this auditor's field lookup) conflates them, and
 edges between such variants are duplicates/self-loops under
 case-folding. Reciprocal directed edges between genuinely distinct
 nodes (A->B and B->A, same relation) remain legitimate: the r6 graph
-contains hundreds, so direction alone is not duplication."""
+contains hundreds, so direction alone is not duplication.
+
+Blind holdout BLIND-HOLDOUT-005 (H5605/H5609): the same identity
+fold covers whitespace (``node-a``/`` node-a`` are one node, not
+two connected nodes), and an empty graph -- header-only nodes/edges,
+zero nodes or zero edges -- is missing evidence, never a PASS."""
 
 from __future__ import annotations
 
@@ -15,9 +20,9 @@ from collections import Counter
 from pathlib import Path
 
 try:  # package import (python -m auditor.run_all) and script import
-    from ._common import field, load_domain, rate, result
+    from ._common import field, fold_id, load_domain, rate, result
 except ImportError:  # pragma: no cover - exercised via CLI script path
-    from _common import field, load_domain, rate, result
+    from _common import field, fold_id, load_domain, rate, result
 
 
 def audit_graph(release_dir):
@@ -35,6 +40,15 @@ def audit_graph(release_dir):
         release_dir, "graph", ("edges", "edge", "relations", "links"))
     missing = node_missing + edge_missing
     anomalies = list(anomalies) + list(edge_errors)
+    # H5609: present-but-empty datasets are not evidence of a graph.
+    if not node_missing and not nodes:
+        anomalies.append(
+            "graph nodes dataset contains no records; an empty "
+            "graph is missing evidence, not a PASS")
+    if not edge_missing and not edges:
+        anomalies.append(
+            "graph edges dataset contains no records; an empty "
+            "graph is missing evidence, not a PASS")
 
     node_ids = []
     node_types = Counter()
@@ -57,18 +71,19 @@ def audit_graph(release_dir):
     duplicate_node_ids = sorted(i for i, c in id_counts.items() if c > 1)
     for node_id in duplicate_node_ids:
         anomalies.append(f"duplicate graph node id: {node_id}")
-    # H3610: case-variant ids are one node to any case-insensitive
-    # reader and two nodes here; that ambiguity is an anomaly.
+    # H3610/H5605: case/whitespace-variant ids are one node to any
+    # folding reader and two nodes here; that ambiguity is an
+    # anomaly.
     folded_ids = {}
     for node_id in node_ids:
-        folded_ids.setdefault(node_id.lower(), set()).add(node_id)
+        folded_ids.setdefault(fold_id(node_id), set()).add(node_id)
     case_variant_ids = sorted(
         variants for variants in folded_ids.values() if len(variants) > 1)
     for variants in case_variant_ids:
         anomalies.append(
-            "case-variant graph node ids: "
-            + ", ".join(sorted(variants))
-            + "; ids differing only by case are ambiguous")
+            "case-variant/whitespace-variant graph node ids: "
+            + ", ".join(repr(v) for v in sorted(variants))
+            + "; ids differing only by case/whitespace are ambiguous")
     known_ids = set(node_ids)
 
     edge_keys = []
@@ -109,18 +124,20 @@ def audit_graph(release_dir):
     # H3610: edges that only look distinct because of node-id case
     # (NodeA->nodea vs nodea->NodeA) are the same folded edge.
     folded_edge_keys = [
-        (src.lower(), dst.lower(), rel.lower())
+        (fold_id(src), fold_id(dst), fold_id(rel))
         for src, dst, rel in edge_keys]
     folded_counts = Counter(folded_edge_keys)
     exact_folded = Counter()
     for (src, dst, rel), count in edge_counts.items():
         if count > 1:
-            exact_folded[(src.lower(), dst.lower(), rel.lower())] += count
+            exact_folded[(fold_id(src), fold_id(dst),
+                          fold_id(rel))] += count
     for folded_key, count in sorted(folded_counts.items()):
         if count > 1 and exact_folded.get(folded_key, 0) < count:
             anomalies.append(
-                "case-variant duplicate graph edge (same edge under "
-                f"case-folding): {folded_key[0]} "
+                "case-variant/whitespace-variant duplicate graph "
+                "edge (same edge under identity folding): "
+                f"{folded_key[0]} "
                 f"-[{folded_key[2]}]-> {folded_key[1]} "
                 f"appears {count} times")
 

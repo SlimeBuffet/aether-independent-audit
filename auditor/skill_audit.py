@@ -54,6 +54,13 @@ re-grade dated 2999 has not happened. A repeated non-empty
 ``event_id`` is an anomaly: two events claiming one identity with
 (possibly) different scores make the record set ambiguous.
 
+Blind holdout BLIND-HOLDOUT-005 (H5608): a dataset whose events are
+all non-independent (``self_regrade`` and kin, zero independent
+events) is self-attested scoring and never PASSes, however valid
+its structure; at least one independent event is required
+evidence. Skill ids differing only by case/whitespace are likewise
+duplicate identities.
+
 A skill-audit ``PASS`` is a statement about the structural validity
 of the released dataset only (records present and readable, ids
 present, scores within 0-100, recognised ``event_kind``, valid
@@ -353,6 +360,20 @@ def audit_skills(release_dir):
         anomalies.append(
             f"{unknown_kind} skill score events have no recognised "
             "event_kind; independence unknown, never assumed")
+    # H5608: self-graded scores alone are not independent evidence.
+    if records and not independent_scores:
+        anomalies.append(
+            "skills dataset contains no independent re-grade "
+            "events (only non-independent/self-graded or "
+            "unknown-kind events); self-attested scores must not "
+            "PASS as independent evidence")
+    variant_skill_ids = case_variant_groups(ids)
+    for variants in variant_skill_ids:
+        anomalies.append(
+            "case-variant/whitespace-variant skill id: "
+            + ", ".join(repr(v) for v in variants)
+            + "; ids differing only by case/whitespace are "
+            "ambiguous evidence")
 
     selected = {
         skill_id: _select_latest(candidates)
@@ -409,7 +430,8 @@ def audit_skills(release_dir):
                         "not an independent-competence statistic"),
         },
         "duplicate_id_count": (len(duplicate_event_ids)
-                               + len(case_variant_event_ids)),
+                               + len(case_variant_event_ids)
+                               + len(variant_skill_ids)),
         "duplicate_event_ids": duplicate_event_ids,
         "invalid_score_count": len(records) - len(scores),
     }

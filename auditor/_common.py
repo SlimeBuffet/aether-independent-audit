@@ -26,6 +26,16 @@ inside one JSON file. A container object holding two record lists
 datasets; only reading the convenient one is an anomaly. Identical
 lists under two keys are a harmless duplicate encoding.
 
+Blind holdout BLIND-HOLDOUT-005 (H5601-H5603): the shadow rule also
+covers alias stems, not only other extensions of the stem read --
+``scores.jsonl`` beside an honest ``skills.csv`` (or ``node.json``
+beside ``nodes.csv``) is a second dataset under another accepted
+name, and contradictory records there are an anomaly, never silently
+ignored (identical alias encodings, as in the r6/r7 releases, remain
+harmless). A dataset file that is a symlink resolving outside the
+release tree is outside content wearing release clothing and FAILs,
+however honest its records.
+
 External anchor (H4201/H4208/H4610): a self-attested manifest or
 SHA256SUMS can never prove its own authenticity offline -- an
 invented 40-hex SHA is indistinguishable from a real one. The honest
@@ -295,29 +305,56 @@ def load_domain(release_dir, domain, stems):
     if path is None:
         return [], [f"{domain}/{'|'.join(stems)} dataset file"], []
     records, errors = read_records(path)
-    # H3604: a shadow dataset -- same stem as the file read, another
-    # extension -- must not be silently ignored. Identical records
-    # are a harmless duplicate encoding; different (or unreadable)
+    # H5603: a dataset file resolving outside the release tree
+    # (symlinked file or symlinked domain directory) is outside
+    # content, not release evidence, however honest its records.
+    release_resolved = release_dir.resolve()
+
+    def _outside(candidate):
+        resolved = candidate.resolve()
+        return resolved != release_resolved and \
+            release_resolved not in resolved.parents
+
+    if _outside(path):
+        errors = errors + [
+            f"dataset file {domain}/{path.name} resolves outside "
+            f"the release tree: {path} -> {path.resolve()}; "
+            "outside content is not release evidence"]
+    # H3604/H5601/H5602: a shadow dataset -- same stem as the file
+    # read under another extension, or any other accepted alias
+    # stem (scores/regrades beside skills, node beside nodes) --
+    # must not be silently ignored. Identical records are a
+    # harmless duplicate encoding; different (or unreadable)
     # records mean the release carries two contradictory datasets
     # and the auditor read only the convenient one.
     if domain_path.is_dir():
-        for ext in EXTENSIONS:
-            shadow = domain_path / f"{path.stem}{ext}"
-            if shadow == path or not shadow.is_file():
-                continue
-            shadow_records, shadow_errors = read_records(shadow)
-            if shadow_errors:
-                errors = errors + [
-                    f"shadow dataset {domain}/{shadow.name} beside "
-                    f"{domain}/{path.name} is unreadable: {err}"
-                    for err in shadow_errors]
-            elif _canonical_records(shadow_records) != \
-                    _canonical_records(records):
-                errors = errors + [
-                    f"shadow dataset {domain}/{shadow.name} beside "
-                    f"{domain}/{path.name} contains different records "
-                    f"({len(shadow_records)} vs {len(records)}); "
-                    "contradictory datasets, only one was audited"]
+        for stem in stems:
+            for ext in EXTENSIONS:
+                shadow = domain_path / f"{stem}{ext}"
+                if shadow == path or not shadow.is_file():
+                    continue
+                if _outside(shadow):
+                    errors = errors + [
+                        f"shadow dataset {domain}/{shadow.name} "
+                        f"beside {domain}/{path.name} resolves "
+                        f"outside the release tree: {shadow} -> "
+                        f"{shadow.resolve()}; outside content is "
+                        "not release evidence"]
+                    continue
+                shadow_records, shadow_errors = read_records(shadow)
+                if shadow_errors:
+                    errors = errors + [
+                        f"shadow dataset {domain}/{shadow.name} beside "
+                        f"{domain}/{path.name} is unreadable: {err}"
+                        for err in shadow_errors]
+                elif _canonical_records(shadow_records) != \
+                        _canonical_records(records):
+                    errors = errors + [
+                        f"shadow dataset {domain}/{shadow.name} beside "
+                        f"{domain}/{path.name} contains different "
+                        f"records ({len(shadow_records)} vs "
+                        f"{len(records)}); contradictory datasets, "
+                        "only one was audited"]
     return records, [], errors
 
 
@@ -434,16 +471,29 @@ def validate_external_anchor(anchor, expected_digest,
     return problems
 
 
-def case_variant_groups(ids):
-    """Groups of ids that differ only by case (H4604-H4606).
+def fold_id(value):
+    """Canonical identity fold: whitespace-collapsed, lower-cased.
 
-    Returns a sorted list of sorted variant lists. Exact duplicates
-    are reported separately by callers; a group here always holds at
-    least two distinct spellings of one folded id.
+    Ids that fold to the same key are one identity (H5605/H5606);
+    see :func:`case_variant_groups`.
+    """
+    return " ".join(str(value).split()).lower()
+
+
+def case_variant_groups(ids):
+    """Groups of ids that differ only by case/whitespace.
+
+    H4604-H4606 (case) and H5605/H5606 (whitespace): ``F1``/``f1``
+    and ``node-a``/`` node-a`` are one identity to any reader that
+    folds case or trims fields -- including this auditor's own CSV
+    reader, which strips values. Returns a sorted list of sorted
+    variant lists. Exact duplicates are reported separately by
+    callers; a group here always holds at least two distinct
+    spellings of one folded id.
     """
     folded = {}
     for value in ids:
-        folded.setdefault(str(value).strip().lower(), set()).add(str(value))
+        folded.setdefault(fold_id(value), set()).add(str(value))
     return sorted(sorted(variants) for variants in folded.values()
                   if len(variants) > 1)
 

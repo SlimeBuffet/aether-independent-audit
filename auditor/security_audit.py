@@ -73,6 +73,23 @@ full scope ("every file in the tree") contradicts a partial file list
 or a scanned total below the dataset tree; ``scanned_at`` more than
 90 days before the release date is stale evidence; and ``wontfix``
 is not closure for critical/high findings.
+
+Blind holdout BLIND-HOLDOUT-005 (H5201-H5210): narrow-scope wording
+is recognised in reversed word order and Indonesian synonyms
+("security folder only", "cakupan README saja"); exclusion
+admissions include "dilewatkan" and "bypassed"; contradictory shadow
+fields are anomalies, never ignored -- every fallback alias pair the
+auditor accepts (``files_scanned`` /
+``files_scanned_by_builtin_scanner``, ``files_in_scope`` /
+``package_files_in_manifest``, the ``total_files`` aliases, and
+``files`` / ``file_list``) must agree when both are present, as must
+the count aliases inside one exclusion (``count`` vs
+``file_count``). Finding ids differing only by case/whitespace are
+duplicate identities, an id carrying control characters (newline +
+fake heading) is not auditable evidence, and ``duplicate`` status
+closes a finding only with a ``duplicate_of`` reference to another,
+non-duplicate finding in the same dataset -- an unreferenced
+duplicate claim, critical or otherwise, stays open.
 """
 
 from __future__ import annotations
@@ -86,15 +103,17 @@ from pathlib import Path
 try:
     from ._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
                           DuplicateJSONKeyError, ExcessiveNestingError,
-                          canonical_digest, field, load_domain,
-                          parse_bool, parse_count, rate, result,
-                          strict_json_loads, validate_external_anchor)
+                          canonical_digest, case_variant_groups, field,
+                          fold_id, load_domain, parse_bool, parse_count,
+                          rate, result, strict_json_loads,
+                          validate_external_anchor)
 except ImportError:  # pragma: no cover
     from _common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
                          DuplicateJSONKeyError, ExcessiveNestingError,
-                         canonical_digest, field, load_domain,
-                         parse_bool, parse_count, rate, result,
-                         strict_json_loads, validate_external_anchor)
+                         canonical_digest, case_variant_groups, field,
+                         fold_id, load_domain, parse_bool, parse_count,
+                         rate, result, strict_json_loads,
+                         validate_external_anchor)
 
 SEVERITIES = {"critical", "high", "medium", "low", "info", "informational"}
 OPEN = {"open", "unresolved", "pending", "in_progress", "in-progress",
@@ -104,6 +123,13 @@ CLOSED = {"closed", "resolved", "fixed", "mitigated", "false_positive",
 # H4209: wontfix is a decision not to fix, not a fix. For
 # critical/high severity it does not close the finding.
 WONTFIX = {"wontfix", "won't fix", "won_t_fix", "will_not_fix"}
+# H5209: duplicate is closure only by reference to the canonical
+# finding; the reference must name another finding in the dataset.
+DUPLICATE_STATUSES = {"duplicate", "duplikat", "dup"}
+DUPLICATE_REF_FIELDS = ("duplicate_of", "duplicate_of_id",
+                        "duplicate_id", "duplicate_ref", "dup_of",
+                        "duplikat_dari", "canonical_id",
+                        "original_id")
 
 # H202: an exclusion admitting an in-scope file went unscanned.
 _IN_SCOPE_RE = re.compile(
@@ -117,7 +143,9 @@ _UNSCANNED_RE = re.compile(
     r"missing\s+from\s+(?:the\s+)?scan|"
     r"tidak\s+(?:di)?(?:pindai|periksa|scan|cek)|"
     r"belum\s+(?:di)?(?:pindai|periksa|scan|cek)|"
-    r"tanpa\s+(?:di)?(?:pindai|periksa)|dilewati|"
+    r"tanpa\s+(?:di)?(?:pindai|periksa)|dilewati|dilewatkan|"
+    r"terlewatkan|dilompati|tidak\s+ikut\s+(?:di)?(?:pindai|periksa|scan)|"
+    r"bypass\w*|not\s+part\s+of\s+(?:the\s+)?scan|"
     r"dihilangkan|terlewat|tidak\s+tercakup|belum\s+tercakup|"
     r"tidak\s+terperiksa|belum\s+terperiksa",
     re.IGNORECASE)
@@ -134,7 +162,13 @@ _NARROW_SCOPE_RE = re.compile(
     r"\b(?:hanya|only|solely|just)\b[^.]{0,40}?"
     r"\b(?:readme|satu\s+berkas|one\s+file|single\s+file|"
     r"berkas\s+tunggal|folder|directory|direktori|subfolder|"
-    r"subdirectory)\b"
+    r"subdirectory|security|keamanan)\b"
+    # H5201/H5202: reversed word order -- "security folder only",
+    # "cakupan README saja" -- is the same narrow claim.
+    r"|\b(?:readme|folder|directory|direktori|subfolder|"
+    r"subdirectory|security|keamanan|satu\s+berkas|one\s+file|"
+    r"single\s+file|berkas\s+tunggal)\b[^.]{0,40}?"
+    r"\b(?:only|saja|semata)\b"
     r"|\breadme[- ]only\b", re.IGNORECASE)
 _FULL_SCOPE_RE = re.compile(
     r"\b(?:seluruh|semua|entire|whole|full|complete|every|all)\b"
@@ -224,7 +258,7 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
                 "unscanned_in_scope is not a valid count: "
                 f"{entry['unscanned_in_scope']!r}; malformed "
                 "exclusion claim")
-        counted = False
+        declared_counts = {}
         for count_key in ("count", "file_count", "files"):
             if count_key in entry:
                 count = parse_count(entry[count_key])
@@ -233,11 +267,21 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
                         f"security scan manifest exclusions[{index}] "
                         f"{count_key} is not a valid count: "
                         f"{entry[count_key]!r}")
-                elif not counted:
-                    # First valid count key per entry is the count;
-                    # further keys are validated but not double-summed.
-                    declared_excluded += count
-                    counted = True
+                else:
+                    declared_counts[count_key] = count
+        if declared_counts:
+            if len(set(declared_counts.values())) > 1:
+                # H5205: count=1 beside file_count=999999 is two
+                # contradictory claims in one entry; the larger
+                # governs the totals check, never the convenient
+                # smaller one.
+                anomalies.append(
+                    f"security scan manifest exclusions[{index}] "
+                    "declares contradictory counts "
+                    + ", ".join(f"{k}={v}" for k, v in
+                                sorted(declared_counts.items()))
+                    + "; shadow count fields must agree")
+            declared_excluded += max(declared_counts.values())
         if _exclusion_admits_in_scope_unscanned(entry):
             admissions += 1
             if scanned is not None and scanned == in_scope:
@@ -288,6 +332,51 @@ def manifest_anchor_digest(manifest):
     })
 
 
+# H5206/H5207: every fallback alias pair the auditor accepts is a
+# shadow-field pair. When both spellings are present they must
+# agree; reading the convenient one and ignoring a contradictory
+# twin is how a manifest claims two coverages at once.
+_SHADOW_COUNT_GROUPS = (
+    ("files_scanned", "files_scanned_by_builtin_scanner"),
+    ("files_in_scope", "package_files_in_manifest"),
+    ("total_files", "files_total", "total_file_count"),
+)
+
+
+def _check_shadow_count_fields(manifest, anomalies):
+    for group in _SHADOW_COUNT_GROUPS:
+        declared = {}
+        for key in group:
+            if key not in manifest:
+                continue
+            count = parse_count(manifest[key])
+            if count is None:
+                anomalies.append(
+                    f"security scan manifest {key} is not a valid "
+                    f"count: {manifest[key]!r}; malformed shadow "
+                    "field claim")
+            else:
+                declared[key] = count
+        if len(set(declared.values())) > 1:
+            anomalies.append(
+                "security scan manifest declares contradictory "
+                "shadow fields "
+                + ", ".join(f"{k}={v}" for k, v in
+                            sorted(declared.items()))
+                + "; alias fields for one quantity must agree")
+
+
+def _normalise_file_list(entries):
+    normalised = []
+    for entry in entries:
+        cleaned = entry.replace("\\", "/").strip()
+        while cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        cleaned = re.sub(r"/+", "/", cleaned).rstrip("/")
+        normalised.append(cleaned)
+    return normalised
+
+
 def _scan_coverage(release_dir, anomalies):
     """Read security/scan_manifest.json; return coverage metrics."""
     path = Path(release_dir) / "security" / "scan_manifest.json"
@@ -316,6 +405,7 @@ def _scan_coverage(release_dir, anomalies):
         return {"manifest_present": True, "files_scanned": None,
                 "files_in_scope": None, "coverage_rate": None,
                 "exclusions": []}
+    _check_shadow_count_fields(manifest, anomalies)
     # H2208: a PASS must state what was scanned and when.
     scope = manifest.get("scope")
     if not isinstance(scope, str) or not scope.strip():
@@ -452,6 +542,21 @@ def _scan_coverage(release_dir, anomalies):
                     f"does not sum to files_scanned={scanned}: "
                     f"{by_repo!r}")
     file_list = manifest.get("files", manifest.get("file_list"))
+    # H5207: "files" and "file_list" are one claim under two names;
+    # both present with different contents is a contradictory
+    # shadow field, never a choice of the convenient list.
+    if isinstance(manifest.get("files"), list) and \
+            isinstance(manifest.get("file_list"), list) and \
+            all(isinstance(x, str)
+                for x in manifest["files"] + manifest["file_list"]):
+        if set(_normalise_file_list(manifest["files"])) != \
+                set(_normalise_file_list(manifest["file_list"])):
+            anomalies.append(
+                "security scan manifest declares contradictory "
+                "shadow file lists: files="
+                f"{manifest['files']!r} vs file_list="
+                f"{manifest['file_list']!r}; alias fields for one "
+                "quantity must agree")
     normalised_file_list = []
     if file_list is not None:
         if not isinstance(file_list, list) or not all(
@@ -462,12 +567,7 @@ def _scan_coverage(release_dir, anomalies):
         # H4204: "./x" and "x" are one file, not two scanned files;
         # duplicates are judged after path normalisation.
         normalised = normalised_file_list
-        for entry in file_list:
-            cleaned = entry.replace("\\", "/").strip()
-            while cleaned.startswith("./"):
-                cleaned = cleaned[2:]
-            cleaned = re.sub(r"/+", "/", cleaned).rstrip("/")
-            normalised.append(cleaned)
+        normalised.extend(_normalise_file_list(file_list))
         if len(set(normalised)) != len(normalised):
             dupes = sorted({x for x in normalised
                             if normalised.count(x) > 1})
@@ -653,6 +753,16 @@ def audit_security(release_dir):
     ids = []
     by_severity, by_status = Counter(), Counter()
     open_count = open_critical_high = 0
+    # H5209: a duplicate reference is checked against the whole
+    # dataset, so collect id -> normalised status first.
+    status_by_folded_id = {}
+    for record in records:
+        known_id = field(record, "id", "finding_id", "name", "title")
+        if known_id is not None:
+            status_by_folded_id.setdefault(
+                fold_id(known_id),
+                str(field(record, "status", "state",
+                          default="")).strip().lower())
     for index, record in enumerate(records):
         finding_id = field(record, "id", "finding_id", "name", "title")
         if finding_id is None:
@@ -660,6 +770,15 @@ def audit_security(release_dir):
             finding_id = f"#{index}"
         else:
             ids.append(str(finding_id))
+            if any(ord(ch) < 32 or ord(ch) == 127
+                   for ch in str(finding_id)):
+                # H5210: newline + fake heading inside an id is
+                # report injection, not auditable evidence.
+                anomalies.append(
+                    "security finding id contains control "
+                    f"character(s): {str(finding_id)!r}; "
+                    "newline/heading injection in an id is not "
+                    "auditable evidence")
 
         severity_raw = field(record, "severity", "level", default="")
         severity = str(severity_raw).strip().lower()
@@ -688,6 +807,28 @@ def audit_security(release_dir):
                 open_critical_high += 1
             anomalies.append(
                 f"finding {finding_id} is open (severity: {severity})")
+        elif status in DUPLICATE_STATUSES:
+            # H5209: duplicate without a reference to a canonical
+            # (non-duplicate) finding in the same dataset is an
+            # unverifiable closure claim; it stays open.
+            reference = field(record, *DUPLICATE_REF_FIELDS)
+            target_status = status_by_folded_id.get(
+                fold_id(reference)) if reference is not None else None
+            if reference is None or \
+                    fold_id(reference) == fold_id(finding_id) or \
+                    target_status is None or \
+                    target_status in DUPLICATE_STATUSES:
+                by_status["open"] += 1
+                open_count += 1
+                if severity in ("critical", "high"):
+                    open_critical_high += 1
+                anomalies.append(
+                    f"finding {finding_id} is duplicate (severity: "
+                    f"{severity}) without a valid duplicate_of "
+                    f"reference to another finding: {reference!r}; "
+                    "unreferenced duplicate is not closure")
+            else:
+                by_status["closed"] += 1
         elif status in CLOSED:
             by_status["closed"] += 1
         else:
@@ -699,6 +840,15 @@ def audit_security(release_dir):
     duplicate_ids = sorted(i for i, c in Counter(ids).items() if c > 1)
     for finding_id in duplicate_ids:
         anomalies.append(f"duplicate security finding id: {finding_id}")
+    # H5208: F1/f1 are one identity to case-insensitive readers.
+    variant_id_groups = case_variant_groups(ids)
+    for variants in variant_id_groups:
+        anomalies.append(
+            "case-variant/whitespace-variant duplicate security "
+            "finding id: "
+            + ", ".join(repr(v) for v in variants)
+            + "; ids differing only by case/whitespace are "
+            "ambiguous evidence")
 
     coverage = _scan_coverage(release_dir, anomalies)
     metrics = {
@@ -707,7 +857,8 @@ def audit_security(release_dir):
         "by_status": dict(sorted(by_status.items())),
         "open_count": open_count,
         "open_critical_high_count": open_critical_high,
-        "duplicate_id_count": len(duplicate_ids),
+        "duplicate_id_count": len(duplicate_ids)
+        + len(variant_id_groups),
         "scan_coverage": coverage,
     }
     passed = not missing and not anomalies
