@@ -1,0 +1,10 @@
+{
+  "version_after": "1.1.0",
+  "changes_recorded": [
+    "Positive/finite validation for --limit/--window/--burst/--n and --max-reject-rate in [0,1], via argparse type + library-level validate_params()",
+    "Invalid values produce a clear message, exit 2, no traceback",
+    "Trace CSV validated per row (finite ts, non-empty key, positive finite cost) with line numbers",
+    "JSON contract fields tool/version/status/limitations added"
+  ],
+  "commit_or_diff_reference": "unknown (no commit hash recorded in the reports; backups kept with a dated suffix in the installed folder)"
+}
