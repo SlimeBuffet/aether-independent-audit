@@ -15,6 +15,15 @@ PASS means the defined checks succeeded on the released records. It
 is not a claim that the underlying work, scores, or conclusions are
 correct. With ``--strict`` the exit code is non-zero when any check
 fails, evidence is missing, or anomalies remain unresolved.
+
+Blind holdout BLIND-HOLDOUT-001 (H203/H204): ``SHA256SUMS`` must
+cover every file in the release dataset tree except the sums file
+itself -- a partial list verifying cleanly is not provenance for
+the uncovered remainder. Entries must stay inside the release:
+absolute paths, ``..`` traversal, and symlinks resolving outside
+the release tree are anomalies, never hashed as evidence. Entry
+paths are release-relative, optionally prefixed with
+``datasets/releases/<release>/``.
 """
 
 from __future__ import annotations
@@ -59,17 +68,35 @@ def find_sha256sums(release_dir, root):
     return None
 
 
-def _resolve_hashed_path(entry, release_dir, root, sums_file):
-    """Resolve a SHA256SUMS path against release dir, then repo root."""
+def _entry_release_rel(entry, release_dir):
+    """Release-relative POSIX path for a SHA256SUMS entry, or None.
+
+    None means the entry escapes the release (H204): an absolute
+    path, a ``..`` component, or a symlink resolving outside the
+    release tree. A ``datasets/releases/<release>/`` prefix is the
+    only accepted non-release-relative form.
+    """
+    release_dir = Path(release_dir)
     entry_path = Path(entry)
-    if entry_path.is_absolute():
-        return entry_path if entry_path.is_file() else None
-    for base in (Path(release_dir), Path(root), Path(sums_file).parent,
-                 Path(sums_file).parent.parent, Path.cwd()):
-        candidate = base / entry_path
-        if candidate.is_file():
-            return candidate
-    return None
+    if entry_path.is_absolute() or ".." in entry_path.parts:
+        return None
+    rel = entry_path.as_posix()
+    prefix = f"datasets/releases/{release_dir.name}/"
+    if rel.startswith(prefix):
+        rel = rel[len(prefix):]
+    if rel.startswith("./"):
+        rel = rel[2:]
+    if not rel or rel == ".":
+        return None
+    candidate = release_dir / rel
+    try:
+        resolved = candidate.resolve()
+        base = release_dir.resolve()
+    except OSError:
+        return None
+    if resolved != base and base not in resolved.parents:
+        return None
+    return rel
 
 
 def verify_hashes(release_dir, root):
@@ -81,6 +108,8 @@ def verify_hashes(release_dir, root):
             "status": "FAIL",
             "metrics": {"entries": 0, "verified": 0, "mismatched": 0,
                         "missing_files": 0, "malformed_lines": 0,
+                        "traversal_entries": 0, "dataset_file_count": 0,
+                        "covered_file_count": 0, "uncovered_files": [],
                         "sha256sums": None},
             "missing": ["provenance/SHA256SUMS"],
             "anomalies": [],
@@ -89,6 +118,8 @@ def verify_hashes(release_dir, root):
         }
     missing, anomalies = [], []
     entries = verified = mismatched = missing_files = malformed = 0
+    traversal = 0
+    covered = []
     try:
         lines = sums_file.read_text(encoding="utf-8-sig").splitlines()
     except OSError as exc:
@@ -105,8 +136,20 @@ def verify_hashes(release_dir, root):
             continue
         entries += 1
         expected, entry = match.group(1).lower(), match.group(2).strip()
-        path = _resolve_hashed_path(entry, release_dir, root, sums_file)
-        if path is None:
+        rel = _entry_release_rel(entry, release_dir)
+        if rel is None:
+            # H204: never hash a file outside the release as evidence.
+            traversal += 1
+            anomalies.append(
+                f"SHA256SUMS entry escapes the release tree: {entry!r}")
+            continue
+        if rel in covered:
+            anomalies.append(
+                f"SHA256SUMS lists {rel!r} more than once")
+            continue
+        covered.append(rel)
+        path = release_dir / rel
+        if not path.is_file():
             missing_files += 1
             missing.append(f"hashed file not found: {entry}")
             continue
@@ -125,12 +168,31 @@ def verify_hashes(release_dir, root):
             anomalies.append(f"SHA-256 mismatch: {entry}")
     if entries == 0:
         anomalies.append("SHA256SUMS contains no hash entries")
+    # H203: provenance must cover the whole release dataset tree,
+    # except the sums file itself (it cannot hash itself).
+    dataset_files = []
+    if release_dir.is_dir():
+        sums_resolved = sums_file.resolve()
+        dataset_files = sorted(
+            f.relative_to(release_dir).as_posix()
+            for f in release_dir.rglob("*")
+            if f.is_file() and f.resolve() != sums_resolved)
+    uncovered = [rel for rel in dataset_files if rel not in covered]
+    if uncovered:
+        anomalies.append(
+            f"SHA256SUMS covers {len(dataset_files) - len(uncovered)}/"
+            f"{len(dataset_files)} release dataset files; uncovered: "
+            + ", ".join(uncovered))
     metrics = {
         "entries": entries,
         "verified": verified,
         "mismatched": mismatched,
         "missing_files": missing_files,
         "malformed_lines": malformed,
+        "traversal_entries": traversal,
+        "dataset_file_count": len(dataset_files),
+        "covered_file_count": len(dataset_files) - len(uncovered),
+        "uncovered_files": uncovered,
         "sha256sums": str(sums_file),
     }
     passed = not missing and not anomalies and entries > 0
