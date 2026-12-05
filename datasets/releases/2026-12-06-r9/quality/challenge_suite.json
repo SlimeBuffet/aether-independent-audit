@@ -1,0 +1,44 @@
+{
+  "release": "2026-12-06-r9",
+  "objek": "harness tes auditor (bukan toolkit skill)",
+  "sebelum": {
+    "baseline_tes": 46,
+    "mutasi_ditanam": 20,
+    "terdeteksi": 14,
+    "mutation_score": 0.7,
+    "false_pass": [
+      "M03",
+      "M04",
+      "M05",
+      "M06",
+      "M10",
+      "M17"
+    ],
+    "false_pass_kritis": [
+      "M03",
+      "M05",
+      "M10",
+      "M17"
+    ],
+    "known_answer": "22/22 pada kode bersih (20 pra-registrasi + 2 post-hoc terlabeli)",
+    "false_fail_salinan_bersih": 0
+  },
+  "perbaikan": "6 tes regresi tambahan masuk suite resmi auditor (unknown boolean/count, status tes unknown, agregat passed>run, event_kind unknown, overall PASS campuran) + validasi manifest D04-001",
+  "sesudah": {
+    "baseline_tes": 57,
+    "mutasi_ditanam": 20,
+    "terdeteksi": 20,
+    "mutation_score": 1.0,
+    "false_pass": [],
+    "false_pass_kritis": [],
+    "known_answer": "22/22",
+    "false_fail_salinan_bersih": 0,
+    "sumber_asli_berubah": false
+  },
+  "batasan": [
+    "20 mutasi dipilih manual; bukan mutation testing menyeluruh",
+    "objek hanya auditor; mutation/challenge per toolkit belum dilakukan",
+    "skor 100% pada set mutasi yang sama yang memandu perbaikan tes — bukan bukti harness sempurna"
+  ],
+  "dibawa_dari": "2026-12-06-r8"
+}
