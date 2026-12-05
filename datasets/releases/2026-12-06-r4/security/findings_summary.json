@@ -1,0 +1,12 @@
+{
+  "release": "2026-12-06-r4",
+  "findings_total": 2,
+  "findings_open": 0,
+  "files_scanned": 178,
+  "files_in_scope": 178,
+  "files_scanned_by_repo": {
+    "public-audit": 153,
+    "private-vault": 10,
+    "private-toolkit-registry": 15
+  }
+}

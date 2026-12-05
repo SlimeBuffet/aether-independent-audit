@@ -1,0 +1,40 @@
+{
+  "release": "2026-12-06-r4",
+  "scanned_at": "2026-12-05T20:08:37+00:00",
+  "commit_shas": {
+    "public-audit": "439ff2131ea5f5e169caa391308ae4ab97082d42",
+    "private-vault": "6a811f47b425b790a5c0bd3ce9996bcdbfe0d352",
+    "private-toolkit-registry": "a855822e43a6cba0d3000b9685215daeae6e3722"
+  },
+  "scope": "all files in the three local repositories (public audit, private evidence vault, private toolkit registry) at scan time, excluding .git/__pycache__ and the r4 scan outputs themselves (generated after the scan; listed under exclusions). Working-tree snapshot; commit_shas pin the HEAD each repository was at, uncommitted r3/r4 work is included in the scan but not in those commits.",
+  "files_scanned": 178,
+  "files_in_scope": 178,
+  "files_scanned_by_repo": {
+    "public-audit": 153,
+    "private-vault": 10,
+    "private-toolkit-registry": 15
+  },
+  "findings_total": 2,
+  "findings_open": 0,
+  "scanner": "secret-pattern + private deny-term scan (patterns reused from the private-vault r2 generator; terms held only in the private vault)",
+  "exclusions": [
+    {
+      "path": ".git/, __pycache__/",
+      "reason": "version-control internals and bytecode caches, not released content"
+    },
+    {
+      "path": "datasets/releases/2026-12-06-r4/, reports/2026-12-06-r4/",
+      "reason": "r4 scan outputs generated after the scan; SHA-256 provenance covers their integrity, content derived from scanned inputs"
+    },
+    {
+      "path": "_parts/ and *.paths0 build staging (outside the three repositories)",
+      "reason": "not part of any repository; not published"
+    }
+  ],
+  "stale_manifest_correction": "r3 shipped the r2 scan manifest (release=2026-12-06-r2, 132 files) and the auditor passed it without checking manifest.release. r4 fixes the auditor (stale manifest = FAIL, regression-tested) and rescans.",
+  "limitations": [
+    "Pattern/deny-term scan only; cannot prove absence of secrets in other encodings or of private meaning.",
+    "Deny-term list is private; exact scan not reproducible from public data alone.",
+    "Intentional private content (anonymous-ID mapping in the vault) is a closed info finding; it must never move to the public repository."
+  ]
+}
