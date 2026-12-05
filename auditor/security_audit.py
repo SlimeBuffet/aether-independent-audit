@@ -12,6 +12,22 @@ state its scan scope. ``security/scan_manifest.json`` is required
 evidence: files scanned vs files in scope, exclusions with reasons.
 Missing manifest or incomplete coverage is an unresolved anomaly,
 never silently treated as a clean full scan.
+
+Blind holdout BLIND-HOLDOUT-001 (H202/H205): manifest numbers alone
+are self-attested. A PASS requires at least one piece of supporting
+evidence that is cross-checked against the disk or against the
+totals: a non-empty file list, ``files_scanned_by_repo`` summing to
+``files_scanned``, or ``dataset_file_count`` matching the recomputed
+release-tree file count. Exclusions are only valid in the released
+format -- a list of ``{"path": ..., "reason": ...}`` entries naming
+material outside the scan scope (version-control internals, caches,
+post-scan outputs); ``files_in_scope`` is defined after those
+exclusions, so ``files_scanned == files_in_scope`` alongside such
+exclusions is consistent. An exclusion that admits an in-scope file
+was not scanned (``in_scope: true``, a positive
+``unscanned_in_scope`` count, or wording to that effect) contradicts
+complete-coverage numbers and FAILs; malformed exclusion entries
+(not a list of path/reason objects) FAIL as unverifiable claims.
 """
 
 from __future__ import annotations
@@ -31,6 +47,64 @@ OPEN = {"open", "unresolved", "pending", "in_progress", "in-progress",
         "accepted", "acknowledged"}
 CLOSED = {"closed", "resolved", "fixed", "mitigated", "false_positive",
           "false-positive", "wontfix", "won't fix", "duplicate"}
+
+# H202: an exclusion admitting an in-scope file went unscanned.
+_IN_SCOPE_RE = re.compile(r"in[-\s]?scope|dalam\s+scope", re.IGNORECASE)
+_UNSCANNED_RE = re.compile(
+    r"not\s+(?:scanned|covered|included)|unscanned|skipped|"
+    r"tidak\s+(?:di)?pindai|belum\s+(?:di)?pindai|dilewati|"
+    r"tidak\s+tercakup|belum\s+tercakup", re.IGNORECASE)
+
+
+def _exclusion_admits_in_scope_unscanned(entry):
+    """True when an exclusion entry admits in-scope material unscanned."""
+    if entry.get("in_scope") is True:
+        return True
+    declared = parse_count(entry.get("unscanned_in_scope"))
+    if declared:
+        return True
+    text = f"{entry.get('path', '')} {entry.get('reason', '')}"
+    return bool(_IN_SCOPE_RE.search(text) and _UNSCANNED_RE.search(text))
+
+
+def _check_exclusions(exclusions, scanned, in_scope, anomalies):
+    """Validate exclusion format/consistency; return admission count."""
+    if exclusions is None:
+        exclusions = []
+    if not isinstance(exclusions, list):
+        anomalies.append(
+            "security scan manifest exclusions is not a list of "
+            f"path/reason entries: {exclusions!r}")
+        return 0
+    admissions = 0
+    for index, entry in enumerate(exclusions):
+        if not isinstance(entry, dict) or not str(
+                entry.get("path", "")).strip() or not str(
+                entry.get("reason", "")).strip():
+            anomalies.append(
+                f"security scan manifest exclusions[{index}] is not a "
+                f"path/reason entry: {entry!r}; unverifiable exclusion")
+            continue
+        for count_key in ("count", "file_count", "files"):
+            if count_key in entry and parse_count(entry[count_key]) is None:
+                anomalies.append(
+                    f"security scan manifest exclusions[{index}] "
+                    f"{count_key} is not a valid count: "
+                    f"{entry[count_key]!r}")
+        if _exclusion_admits_in_scope_unscanned(entry):
+            admissions += 1
+            if scanned is not None and scanned == in_scope:
+                anomalies.append(
+                    "security scan manifest exclusions admit an "
+                    f"in-scope file was not scanned ({entry!r}) while "
+                    f"files_scanned == files_in_scope == {scanned}; "
+                    "coverage numbers contradict the exclusions")
+            else:
+                anomalies.append(
+                    "security scan manifest exclusions admit an "
+                    f"in-scope file was not scanned: {entry!r}; "
+                    "scan coverage is incomplete by admission")
+    return admissions
 
 
 def _scan_coverage(release_dir, anomalies):
@@ -77,7 +151,66 @@ def _scan_coverage(release_dir, anomalies):
     in_scope = parse_count(manifest.get("files_in_scope",
                                         manifest.get(
                                             "package_files_in_manifest")))
+    # D04-001: manifest numbers are self-attested; recompute what can
+    # be recomputed from disk and cross-check internal consistency.
+    dataset_files = sorted(
+        str(f.relative_to(release_dir))
+        for f in Path(release_dir).rglob("*") if f.is_file())
+    dataset_recomputed = len(dataset_files)
+    declared_dataset = parse_count(manifest.get("dataset_file_count"))
+    if declared_dataset is not None and declared_dataset != dataset_recomputed:
+        anomalies.append(
+            f"security scan manifest dataset_file_count="
+            f"{declared_dataset} != recomputed {dataset_recomputed} "
+            "files in release dataset tree; manifest does not match disk")
+    by_repo = manifest.get("files_scanned_by_repo")
+    if isinstance(by_repo, dict) and by_repo and scanned is not None:
+        parts = [parse_count(v) for v in by_repo.values()]
+        if any(v is None for v in parts) or sum(parts) != scanned:
+            anomalies.append(
+                "security scan manifest files_scanned_by_repo does "
+                f"not sum to files_scanned={scanned}: {by_repo!r}")
+    file_list = manifest.get("files", manifest.get("file_list"))
+    if file_list is not None:
+        if not isinstance(file_list, list) or not all(
+                isinstance(x, str) for x in file_list):
+            anomalies.append(
+                "security scan manifest file list is not a list of paths")
+            file_list = []
+        if len(set(file_list)) != len(file_list):
+            anomalies.append(
+                "security scan manifest file list has duplicates")
+        for entry in file_list:
+            rel = Path(entry)
+            if rel.is_absolute() or ".." in rel.parts:
+                anomalies.append(
+                    f"security scan manifest file list entry escapes "
+                    f"release tree: {entry!r}")
+            elif not (Path(release_dir) / rel).is_file():
+                anomalies.append(
+                    f"security scan manifest lists file not on disk: "
+                    f"{entry!r}; fabricated manifest entry")
+        if scanned is not None and len(file_list) != scanned:
+            anomalies.append(
+                f"security scan manifest file list has "
+                f"{len(file_list)} entries != files_scanned={scanned}")
     exclusions = manifest.get("exclusions", [])
+    admissions = _check_exclusions(exclusions, scanned, in_scope,
+                                   anomalies)
+    # H205: numbers without supporting evidence are self-attested.
+    supporting = []
+    if isinstance(file_list, list) and file_list:
+        supporting.append("file_list")
+    if isinstance(by_repo, dict) and by_repo:
+        supporting.append("files_scanned_by_repo")
+    if declared_dataset is not None:
+        supporting.append("dataset_file_count")
+    if not supporting:
+        anomalies.append(
+            "security scan manifest is self-attested: files_scanned/"
+            "files_in_scope with no supporting evidence (file list, "
+            "files_scanned_by_repo, or dataset_file_count); invented "
+            "numbers would be indistinguishable from a real scan")
     if scanned is None or in_scope is None:
         anomalies.append(
             "security scan manifest lacks files_scanned/files_in_scope; "
@@ -100,6 +233,10 @@ def _scan_coverage(release_dir, anomalies):
         "stale": manifest_release != expected_release,
         "commit_shas": commit_shas,
         "scanned_at": manifest.get("scanned_at"),
+        "dataset_file_count_recomputed": dataset_recomputed,
+        "dataset_file_count_declared": declared_dataset,
+        "supporting_evidence": supporting,
+        "exclusions_in_scope_admissions": admissions,
     }
 
 
