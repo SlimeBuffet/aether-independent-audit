@@ -1,0 +1,14 @@
+{
+  "reproduced": true,
+  "lint_money_float_inside_array_of_ref": "not flagged (0 money findings)",
+  "diff_property_removed_and_type_changed_inside_array": {
+    "findings": 0,
+    "exit_code": 0
+  },
+  "response_property_removed_direct_object": {
+    "severity": "warn",
+    "exit_code_default": 0
+  },
+  "regrade_score": 68,
+  "source": "skill-toolkits re-grade + fix reports"
+}
