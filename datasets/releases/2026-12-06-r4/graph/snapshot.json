@@ -1,0 +1,15 @@
+{
+  "source": {
+    "file": "graph.json",
+    "sha256": "5e85026a1f1d8b71620bce6ba526bfe73c04206c228641a8616026cd360c109f",
+    "generated_at": "2026-12-05T18:43:00.006752+00:00"
+  },
+  "directed": true,
+  "multigraph": false,
+  "schema_version": 1,
+  "graphify_version": "0.9.126",
+  "node_count": 1959,
+  "edge_count": 4745,
+  "hyperedge_count": 0,
+  "community_count": 153
+}
