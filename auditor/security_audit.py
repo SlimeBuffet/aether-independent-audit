@@ -1,6 +1,12 @@
 """Security evidence audit: finding counts by severity and status,
 plus scan-coverage evidence, recomputed from the released records.
 
+Release 2026-12-06-r4 (external evaluation): the scan manifest must
+belong to the release being audited. ``manifest.release`` must equal
+the release directory name and ``manifest.commit_shas`` must record a
+40-hex commit SHA per scanned repository; a stale manifest carried
+over from an earlier release is STALE/FAIL, never PASS.
+
 Release 2026-12-06-r2 (external evaluation): a security PASS must
 state its scan scope. ``security/scan_manifest.json`` is required
 evidence: files scanned vs files in scope, exclusions with reasons.
@@ -11,6 +17,7 @@ never silently treated as a clean full scan.
 from __future__ import annotations
 
 import json
+import re
 from collections import Counter
 from pathlib import Path
 
@@ -43,6 +50,27 @@ def _scan_coverage(release_dir, anomalies):
         return {"manifest_present": True, "files_scanned": None,
                 "files_in_scope": None, "coverage_rate": None,
                 "exclusions": []}
+    expected_release = Path(release_dir).name
+    manifest_release = manifest.get("release")
+    if manifest_release != expected_release:
+        anomalies.append(
+            f"STALE security scan manifest: manifest.release="
+            f"{manifest_release!r} != audited release "
+            f"{expected_release!r}; scan evidence from another "
+            "release is not evidence for this release")
+    commit_shas = manifest.get("commit_shas")
+    if not isinstance(commit_shas, dict) or not commit_shas:
+        anomalies.append(
+            "security scan manifest lacks commit_shas: scanned "
+            "snapshot is not pinned to a commit")
+        commit_shas = {}
+    else:
+        for repo, sha in sorted(commit_shas.items()):
+            if not (isinstance(sha, str)
+                    and re.fullmatch(r"[0-9a-f]{40}", sha)):
+                anomalies.append(
+                    f"security scan manifest commit_shas[{repo!r}] "
+                    f"is not a 40-hex commit SHA: {sha!r}")
     scanned = parse_count(manifest.get("files_scanned",
                                        manifest.get(
                                            "files_scanned_by_builtin_scanner")))
@@ -54,10 +82,11 @@ def _scan_coverage(release_dir, anomalies):
         anomalies.append(
             "security scan manifest lacks files_scanned/files_in_scope; "
             "coverage unknown")
-    elif scanned < in_scope:
+    elif scanned != in_scope:
         anomalies.append(
-            f"security scan incomplete: {scanned}/{in_scope} files "
-            "scanned; unscanned files are not evidence of cleanliness")
+            f"security scan coverage mismatch: {scanned}/{in_scope} "
+            "files scanned; unscanned or double-counted files are "
+            "not evidence of cleanliness")
     return {
         "manifest_present": True,
         "scope": manifest.get("scope"),
@@ -66,6 +95,11 @@ def _scan_coverage(release_dir, anomalies):
         "coverage_rate": rate(scanned, in_scope)
         if scanned is not None and in_scope else None,
         "exclusions": exclusions,
+        "manifest_release": manifest_release,
+        "expected_release": expected_release,
+        "stale": manifest_release != expected_release,
+        "commit_shas": commit_shas,
+        "scanned_at": manifest.get("scanned_at"),
     }
 
 
