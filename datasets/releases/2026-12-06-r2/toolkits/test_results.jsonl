@@ -1,0 +1,5 @@
+{"granularity": "aggregate", "scope": "toolkit wave, teams A-C bundled tests rerun by independent verifier", "tests_run": 73, "tests_passed": 73, "source": "skill-toolkits verifier report"}
+{"granularity": "aggregate", "scope": "toolkit wave, all 23 toolkits after adding team-D tests", "tests_run": 102, "tests_passed": 102, "source": "skill-toolkits fix-2 report"}
+{"granularity": "aggregate", "scope": "defect_001 toolkit after repair (incl. array-of-$ref fixtures)", "tests_run": 13, "tests_passed": 13, "source": "skill-toolkits fix report"}
+{"granularity": "aggregate", "scope": "defect_002 toolkit after repair (incl. zero/negative boundary cases)", "tests_run": 7, "tests_passed": 7, "source": "skill-toolkits fix report"}
+{"granularity": "aggregate", "scope": "public package unit tests (see security/)", "tests_run": 15, "tests_passed": 15, "source": "public-release test evidence"}
