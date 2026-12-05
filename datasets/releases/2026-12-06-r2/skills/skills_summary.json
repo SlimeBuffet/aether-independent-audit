@@ -1,0 +1,61 @@
+{
+  "release": "2026-12-06-r2",
+  "n_regrade_events_recorded": 69,
+  "n_unique_skills_with_recorded_score": 61,
+  "claimed_total": 64,
+  "n_missing_vs_claim_64": 3,
+  "events_by_kind": {
+    "independent_regrade": 46,
+    "independent_regrade_sample": 8,
+    "provisional_self_regrade": 2,
+    "self_adversarial_regrade": 4,
+    "team_internal_regrade": 9
+  },
+  "independent": {
+    "count": 54,
+    "mean": 83.8889,
+    "median": 84.0,
+    "min": 73,
+    "max": 89,
+    "unique_skills": 52
+  },
+  "independent_deduped_latest_per_skill": {
+    "count": 52,
+    "mean": 83.8269,
+    "median": 84.0,
+    "min": 73,
+    "max": 89,
+    "unique_skills": 52,
+    "deduplication_policy": "latest independent event per skill in dataset file order"
+  },
+  "non_independent": {
+    "count": 15,
+    "mean": 89.2,
+    "median": 89,
+    "min": 86,
+    "max": 94,
+    "unique_skills": 15
+  },
+  "all_events_mixed_kinds": {
+    "count": 69,
+    "mean": 85.0435,
+    "median": 86,
+    "min": 73,
+    "max": 94,
+    "warning": "mixes independent and non-independent events; the r1 mean 85.04 was this mixed figure and must not be cited as an independent mean"
+  },
+  "blind_field_counts": {
+    "False": 15,
+    "unknown": 54
+  },
+  "corrections_vs_r1": [
+    "Independent (54) and non-independent (15) events separated; no combined headline mean.",
+    "event_id, grader_id, independence and rubric_version (unknown) added per event."
+  ],
+  "limitations": [
+    "Blindness mostly unknown (never assumed).",
+    "Rubrics differ by mission; rubric_version not recorded.",
+    "3 of claimed 64 skills have no recorded re-grade.",
+    "Scores are artifact scores, ceiling 94, not competence certification."
+  ]
+}
