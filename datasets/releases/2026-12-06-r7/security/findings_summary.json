@@ -1,0 +1,22 @@
+{
+  "release": "2026-12-06-r7",
+  "findings_total": 14,
+  "findings_open": 12,
+  "findings_closed": 2,
+  "threat_review": {
+    "S0": 0,
+    "S1": 3,
+    "S2": 6,
+    "S3": 3,
+    "status": "semua terbuka"
+  },
+  "files_scanned": 298,
+  "files_in_scope": 298,
+  "files_scanned_by_repo": {
+    "public-audit": 272,
+    "private-vault": 11,
+    "private-toolkit-registry": 15
+  },
+  "dataset_file_count": 38,
+  "dibawa_dari": "2026-12-06-r6"
+}
