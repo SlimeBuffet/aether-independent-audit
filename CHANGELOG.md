@@ -7,6 +7,44 @@ releases are recorded here. Dates use `YYYY-MM-DD`.
 
 - Nothing yet.
 
+## 2026-12-06-r3
+
+Correction release after external evaluation of r2 (74/100, up from
+70/100 for r1). The 2026-12-06 and 2026-12-06-r2 snapshots are
+unchanged; r3 reuses the same mission set, graph snapshot, skill
+events, and toolkit inventory. The security scan evidence is the r2
+scan carried over unchanged (no fresh scan was run for r3).
+
+- Skills: deduplication is now based on recorded `evaluated_at`
+  (ISO 8601, offsets/`Z` honoured; naive values read as UTC): newest
+  timestamp wins, tie-break larger `sequence`, then
+  lexicographically largest `event_id`. A present-but-invalid
+  `evaluated_at` is an explicit `invalid_timestamp` anomaly, excluded
+  from deduplication. The historical events record no evaluation
+  time, so all 69 events in `regrades.jsonl`/`scores.jsonl` (the same
+  events in both files) now carry `evaluated_at: "unknown"` plus
+  `sequence` (dataset file order, from 1); no date is invented. The
+  dedupe metrics state `basis: "file-order-labeled"` with
+  `n_with_evaluated_at: 0`, `n_unknown_evaluated_at: 54`,
+  `n_invalid_timestamp: 0` (independent events), and the deduped
+  statistics are unchanged from r2 (52 skills, mean 83.83).
+- Definitions: README and METHODOLOGY now define completion
+  (completed / all missions started), acceptance (explicit PASS with
+  no FAIL alongside; PASS+FAIL is `unknown`), and note-marked
+  independent verification (a note mention without a recorded
+  failure -- not evidence of success) explicitly, and state that a
+  Skill score audit PASS is structural dataset validity only, not a
+  certification of competence.
+- Provenance: r3 `SHA256SUMS` covers every file in the release
+  directory including `provenance/manifest.json` (32 entries; only
+  `SHA256SUMS` itself is excluded, as a file cannot contain its own
+  hash).
+- Auditor tests: 40 (was 31), adding
+  `tests/test_skill_dedupe_timestamp.py` (timestamp order vs file
+  order, sequence and event_id tie-breaks, invalid-timestamp
+  rejection, unknown fallback labelling, mixed basis, offset/Z
+  handling).
+
 ## 2026-12-06-r2
 
 Correction release after external evaluation (70/100). The

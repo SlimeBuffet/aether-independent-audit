@@ -42,9 +42,18 @@ One record per re-grade event; one skill may have several events.
 | `event_kind` | yes | Independence class: `independent_regrade`, `independent_regrade_sample`, `team_internal_regrade`, `self_adversarial_regrade`, or `provisional_self_regrade`. Independent and non-independent events are never combined into one mean. |
 | `grader_id` | no | Anonymous grader identifier. |
 | `rubric_version` | no | Rubric version, or `unknown` when not recorded. |
+| `evaluated_at` | no | ISO 8601 date/time the re-grade was evaluated (offsets/`Z` accepted; naive read as UTC), or `unknown` when not recorded. Any other present value is an `invalid_timestamp` anomaly, excluded from deduplication. |
+| `sequence` | no | Recorded order of the event within the dataset, from 1; deduplication tie-break after `evaluated_at`, before `event_id`. |
 
 A score is a recorded value. The auditor reports its distribution
 per independence class; it does not validate the judgement behind it.
+The latest independent event per skill is deduplicated by
+`evaluated_at` (newest wins; tie-break larger `sequence`, then
+lexicographically largest `event_id`); when `evaluated_at` is
+`unknown`/absent the basis is labelled `file-order-labeled
+(evaluated_at unknown)` and no date is invented. A skill-audit PASS
+is structural dataset validity only, not competence certification.
+See [METHODOLOGY.md](METHODOLOGY.md).
 
 ## Toolkits -- `toolkits/toolkits.*` and `toolkits/test_results.*`
 

@@ -5,7 +5,7 @@ value: find the evidence release it refers to, run the auditor against
 that release, and compare the recomputed metrics with the claim.
 
 ```bash
-python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r3 --verify-hashes --strict
 ```
 
 A `PASS` line means the defined checks succeeded on the released
@@ -41,17 +41,26 @@ Out of scope:
 
 ## Current evidence release
 
-The current evidence release is **2026-12-06-r2**, under
-`datasets/releases/2026-12-06-r2/`. It is a correction release: an
-external evaluator (70/100) found that release 2026-12-06 labelled
-missions `verified_success` from note mentions alone, combined
-independent and non-independent skill re-grades into one mean, summed
-overlapping toolkit test aggregates (210/210), and reported a security
-PASS over a 14/16-file scan. r2 renames the mission metric to
-`note_marked_independent_verification`, separates skill statistics,
-reports toolkit aggregates per source with per-toolkit evidence
-explicitly unknown, and rescans all files. The r1 snapshot is
-unchanged; corrections are never edited into a released snapshot. If that directory is absent or
+The current evidence release is **2026-12-06-r3**, under
+`datasets/releases/2026-12-06-r3/`. It is a correction release: an
+external evaluator (70/100, then 74/100 for r2) found that release
+2026-12-06 labelled missions `verified_success` from note mentions
+alone, combined independent and non-independent skill re-grades into
+one mean, summed overlapping toolkit test aggregates (210/210), and
+reported a security PASS over a 14/16-file scan. r2 renames the
+mission metric to `note_marked_independent_verification`, separates
+skill statistics, reports toolkit aggregates per source with
+per-toolkit evidence explicitly unknown, and rescans all files. r3
+fixes skill deduplication: the latest independent event per skill is
+selected by recorded `evaluated_at` (ISO 8601; tie-break: larger
+`sequence`, then lexicographically largest `event_id`), and an
+invalid `evaluated_at` is an explicit `invalid_timestamp` anomaly
+excluded from deduplication. The historical events record no
+evaluation time, so every r3 event carries `evaluated_at: "unknown"`
+plus `sequence` (dataset file order) and the deduplication basis is
+labelled `file-order-labeled (evaluated_at unknown)` -- no date is
+invented. The r1 and r2 snapshots are unchanged; corrections are
+never edited into a released snapshot. If that directory is absent or
 incomplete in your copy, the auditor reports the missing evidence as
 `FAIL` with a count — that is the correct result for an incomplete
 copy, not an auditor error.
@@ -65,16 +74,16 @@ Requirements: Python 3.10 or newer. No third-party packages.
 python -m unittest discover -s tests -v
 
 # Audit the current evidence release, verifying file hashes
-python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r3 --verify-hashes --strict
 
-# Also write the full metrics report to reports/2026-12-06-r2/metrics.json
-python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict --write-report
+# Also write the full metrics report to reports/2026-12-06-r3/metrics.json
+python auditor/run_all.py --release 2026-12-06-r3 --verify-hashes --strict --write-report
 
 # List every missing item and unresolved anomaly
-python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict --verbose
+python auditor/run_all.py --release 2026-12-06-r3 --verify-hashes --strict --verbose
 ```
 
-Actual output for release 2026-12-06-r2 (honest FAILs remain:
+Actual output for release 2026-12-06-r3 (honest FAILs remain:
 graph orphans, no per-case toolkit evidence, unrecorded historical
 mission fields):
 
@@ -102,7 +111,7 @@ none are copied from a summary document.
 | Area | Recomputed metrics |
 | --- | --- |
 | Graph | Node/edge counts, orphan nodes, duplicate node ids and edges, invalid references, self-loops |
-| Skills | Independent vs non-independent statistics separately; latest independent event per skill (deduped); never one combined mean |
+| Skills | Independent vs non-independent statistics separately; latest independent event per skill by `evaluated_at` (deduped, basis labelled); never one combined mean |
 | Toolkits | Per-case pass rate; aggregate rows per source, never summed; toolkits without per-case evidence are `UNKNOWN_NO_EVIDENCE` |
 | Missions | Completion, note-marked independent verification, autonomous, intervention, and retry rates, each over missions started |
 | Security | Findings by severity/status, open findings, and scan coverage (files scanned / in scope, exclusions with reasons) |
@@ -114,6 +123,31 @@ reported as unresolved anomalies; they are never silently dropped to
 improve a rate. Definitions and formulas are in
 [METHODOLOGY.md](METHODOLOGY.md); field definitions are in
 [DATA_DICTIONARY.md](DATA_DICTIONARY.md).
+
+Three mission metrics are defined explicitly, because they are easy
+to over-read:
+
+- **Completion**: missions with a completed status divided by all
+  missions started (the denominator is every mission begun, including
+  failed and unknown outcomes). It says a mission ended as completed,
+  nothing about quality.
+- **Acceptance**: a mission's acceptance outcome is `true` only when
+  an explicit acceptance PASS is recorded with no FAIL recorded
+  alongside it; `false` only for an explicit FAIL with no PASS; and
+  `unknown` otherwise -- including notes mentioning both PASS and
+  FAIL, which are never resolved in favour of PASS.
+- **Note-marked independent verification**: the mission note mentions
+  independent verification and records no failure. It proves a
+  mention in a note, **not** that verification succeeded, was blind or
+  rigorous, or even that it happened. It is not evidence of success
+  and must never be reported as "verified success".
+
+Likewise, a **Skill score audit PASS** is a statement about the
+structural validity of the released dataset only: records present and
+readable, ids present, every score within 0-100, every `event_kind`
+recognised, and every present `evaluated_at` valid ISO 8601 (or
+explicitly `"unknown"`). It is **not** a certification of competence,
+and the scores themselves are reported, not endorsed.
 
 ## Evidence index
 
@@ -134,7 +168,7 @@ improve a rate. Definitions and formulas are in
 Note: the repository-root `provenance/` directory is the r1
 (2026-12-06) manifest, kept unchanged. The current release carries
 its own manifest at
-`datasets/releases/2026-12-06-r2/provenance/SHA256SUMS`.
+`datasets/releases/2026-12-06-r3/provenance/SHA256SUMS`.
 
 Each release is a fixed snapshot. `provenance/SHA256SUMS` lists the
 SHA-256 hash of every released file, with paths relative to the
@@ -165,6 +199,7 @@ place. See [AUDIT_POLICY.md](AUDIT_POLICY.md).
 | --- | --- | --- |
 | 2026-12-06 | 2026-12-06 | First evidence release and auditor version. See [CHANGELOG.md](CHANGELOG.md). |
 | 2026-12-06 | 2026-12-06-r2 | Correction release after external evaluation (70/100): metric rename, separated skill statistics, unsummed toolkit aggregates, full security rescan. |
+| 2026-12-06 | 2026-12-06-r3 | Correction release after external evaluation of r2 (74/100): `evaluated_at`-based skill deduplication with explicit basis labelling (`file-order-labeled` while evaluation times are unrecorded), explicit mission-metric and Skill PASS definitions. |
 
 ## Security and disclosure
 

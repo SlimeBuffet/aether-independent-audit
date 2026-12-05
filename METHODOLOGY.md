@@ -38,16 +38,49 @@ self-loops; no orphan nodes.
 
 Recomputed over valid scores, **separately** for independent events
 (`independent_regrade`, `independent_regrade_sample`), for the latest
-independent event per skill (explicit deduplication, dataset file
-order), and for non-independent events (team-internal, self,
-provisional). Independent and non-independent events are never
-combined into a headline mean; a mixed figure is kept only under an
-explicitly mixed label. Events without a recognised `event_kind` are
-unknown-class anomalies, never assumed independent.
+independent event per skill (explicit deduplication, below), and for
+non-independent events (team-internal, self, provisional).
+Independent and non-independent events are never combined into a
+headline mean; a mixed figure is kept only under an explicitly mixed
+label. Events without a recognised `event_kind` are unknown-class
+anomalies, never assumed independent.
 
-`PASS` requires: dataset present with at least one record; ids
-present; every score numeric and within 0-100; every event carries a
-recognised independence class.
+Deduplication (release r3): the latest independent event per skill is
+selected by recorded `evaluated_at`, parsed as ISO 8601 with offsets
+and the `Z` suffix honoured (a naive value with no offset, or a bare
+date, is read as UTC -- a stated interpretation, not a hidden one).
+Ordering per skill: newest `evaluated_at` wins; on a timestamp tie
+the larger `sequence` wins (a missing/invalid `sequence` ranks below
+any recorded sequence); on a further tie the lexicographically
+largest `event_id` wins. The tie-break is deterministic and does not
+depend on file order. A present-but-invalid `evaluated_at` (not a
+string, or not valid ISO 8601) is rejected as an explicit
+`invalid_timestamp` anomaly: the event still counts in the
+descriptive statistics, is never used for deduplication, and fails
+the audit. An absent or `"unknown"` `evaluated_at` is never replaced
+by an invented date; the event still counts in the statistics, and
+for a skill whose independent events are not all timestamped that
+skill's deduplication falls back to dataset file order. The dedupe
+metrics state the basis explicitly -- `timestamp` when every
+independent event considered for deduplication has a valid
+`evaluated_at`, `file-order-labeled` when none does (policy label:
+`file-order-labeled (evaluated_at unknown)`), `mixed-labeled` when
+only some do -- together with `n_with_evaluated_at`,
+`n_unknown_evaluated_at`, and `n_invalid_timestamp` counted over
+independent events with a valid score. In release 2026-12-06-r3 all
+69 historical events carry `evaluated_at: "unknown"` (54 of them
+independent), so the basis is `file-order-labeled` and the deduped
+statistics match r2's file-order selection, now labelled as such.
+
+`PASS` requires: dataset present and readable with at least one
+record; ids present; every score numeric and within 0-100; every
+event carries a recognised independence class (`event_kind`); and
+every present `evaluated_at` is valid ISO 8601 or explicitly
+`"unknown"`. This PASS is a statement about the **structural
+validity of the released dataset only** -- records present, readable,
+in range, classified, and timestamp-valid where a timestamp is
+present. It is **not** a certification of competence, and it does not
+endorse the recorded scores.
 
 ## Toolkit test audit
 
@@ -69,6 +102,31 @@ empty bucket that passes); no per-case test failed or errored.
 Denominator for every rate: **missions started** (all records).
 Unknown outcomes stay in the denominator.
 
+Three metrics are defined explicitly, because they are easy to
+over-read:
+
+- **Completion** (`completion_rate`): missions with a completed
+  status divided by **all missions started** -- the denominator is
+  every mission begun, including failed and unknown outcomes, which
+  are never dropped to improve the rate. Completion says a mission
+  ended with a completed status; it says nothing about quality,
+  acceptance, or verification.
+- **Acceptance** (`acceptance_test_passed`): `true` only when an
+  explicit acceptance PASS is recorded **with no FAIL recorded
+  alongside it**; `false` only for an explicit FAIL with no PASS;
+  `unknown` otherwise -- including notes mentioning both PASS and
+  FAIL, and notes mentioning neither. Mixed PASS+FAIL evidence is
+  unknown, never resolved in favour of PASS. Counts of
+  true/false/unknown are reported over all missions started.
+- **Note-marked independent verification**
+  (`note_marked_independent_verification_rate`): missions whose note
+  mentions independent verification **and records no failure**,
+  divided by all missions started. This proves only that a note
+  mentions independent verification without a recorded failure. It is
+  **not** evidence that verification succeeded, was blind or
+  rigorous, or even that it happened, and it must never be reported
+  as verified success.
+
 | Metric | Formula |
 | --- | --- |
 | Completion rate | completed / started |
@@ -86,7 +144,7 @@ acceptance-criteria fields recorded. Unknown or unrecognised
 statuses and unrecorded fields are unresolved anomalies and fail the
 audit, while remaining in every denominator.
 
-Note classification (release r2): a note recording a failed re-grade
+Note classification (releases r2/r3): a note recording a failed re-grade
 never counts as note-marked verification; acceptance is `true` only
 for an explicit PASS with no FAIL, `false` only for an explicit FAIL
 with no PASS, and `unknown` otherwise -- mixed PASS+FAIL evidence is
