@@ -6,6 +6,16 @@ different scopes may overlap, so they are listed per source and never
 added into a unique-test total. A toolkit with no per-case evidence
 is ``UNKNOWN_NO_EVIDENCE`` and an unresolved anomaly — never an empty
 bucket that silently passes.
+
+Release 2026-12-06-r6 (external evaluation P0): ``NOT_RUN`` is an
+explicit status, counted globally and per toolkit. Invariant:
+``not_run > 0`` implies ``evidence_status != "PASS"`` (it is
+``PARTIAL`` unless a failure already makes it ``FAIL``), and the
+overall audit FAILs while required cases remain not run.
+``executed_case_pass_rate`` (passed / executed) and
+``completion_rate`` (executed / all per-case rows) are reported
+separately so a 100% executed rate cannot hide unexecuted cases;
+the legacy ``pass_rate`` field keeps the executed-rate meaning.
 """
 
 from __future__ import annotations
@@ -21,6 +31,12 @@ except ImportError:  # pragma: no cover
 PASSED = {"pass", "passed", "ok", "success", "succeeded", "green"}
 FAILED = {"fail", "failed", "error", "failure", "red"}
 SKIPPED = {"skip", "skipped", "ignored", "xfail"}
+NOT_RUN = {"not_run", "not run", "not-run", "notrun"}
+
+
+def _bucket():
+    return {"passed": 0, "failed": 0, "skipped": 0,
+            "not_run": 0, "unknown": 0}
 
 
 def audit_toolkits(release_dir):
@@ -29,7 +45,9 @@ def audit_toolkits(release_dir):
     PASS means: the toolkit dataset and its test results are present
     and readable, toolkit ids are unique, every per-case test result
     names a known toolkit with a recognised status, every toolkit has
-    per-case evidence, and no per-case test failed or errored.
+    per-case evidence, and no per-case test failed, errored, or
+    remained NOT_RUN (not_run > 0 => PARTIAL per toolkit, FAIL
+    overall — never PASS).
     Aggregate rows are reported per source; they do not create
     per-toolkit evidence and are never summed across scopes.
     """
@@ -54,7 +72,7 @@ def audit_toolkits(release_dir):
         anomalies.append(f"duplicate toolkit id: {toolkit_id}")
     known_ids = set(toolkit_ids)
 
-    passed = failed = skipped = 0
+    passed = failed = skipped = not_run = unknown = 0
     per_toolkit = {}
     aggregate_sources = []
     for index, test in enumerate(tests):
@@ -85,8 +103,7 @@ def audit_toolkits(release_dir):
                 f"{toolkit_id!r}")
             continue
         toolkit_id = str(toolkit_id)
-        bucket = per_toolkit.setdefault(
-            toolkit_id, {"passed": 0, "failed": 0, "skipped": 0})
+        bucket = per_toolkit.setdefault(toolkit_id, _bucket())
         normalised = str(status).strip().lower() if status is not None else ""
         if normalised in PASSED:
             passed += 1
@@ -99,22 +116,41 @@ def audit_toolkits(release_dir):
         elif normalised in SKIPPED:
             skipped += 1
             bucket["skipped"] += 1
+        elif normalised in NOT_RUN:
+            not_run += 1
+            bucket["not_run"] += 1
+            anomalies.append(
+                f"toolkit {toolkit_id} test {label!r} status: NOT_RUN "
+                "(required case not executed; toolkit is PARTIAL, "
+                "not PASS)")
         else:
+            unknown += 1
+            bucket["unknown"] += 1
             anomalies.append(
                 f"toolkit {toolkit_id} test {label!r} has unrecognised "
                 f"status: {status!r}")
 
     without_evidence = []
     for toolkit_id in sorted(known_ids):
-        bucket = per_toolkit.setdefault(
-            toolkit_id, {"passed": 0, "failed": 0, "skipped": 0})
-        bucket["pass_rate"] = rate(
-            bucket["passed"], bucket["passed"] + bucket["failed"])
-        if bucket["passed"] + bucket["failed"] + bucket["skipped"] == 0:
+        bucket = per_toolkit.setdefault(toolkit_id, _bucket())
+        executed = bucket["passed"] + bucket["failed"]
+        total = (executed + bucket["skipped"] + bucket["not_run"]
+                 + bucket["unknown"])
+        bucket["total_cases"] = total
+        bucket["executed_cases"] = executed
+        bucket["executed_case_pass_rate"] = rate(
+            bucket["passed"], executed)
+        bucket["completion_rate"] = rate(executed, total)
+        # Legacy field: executed-case pass rate (see module docstring).
+        bucket["pass_rate"] = bucket["executed_case_pass_rate"]
+        if total == 0:
             bucket["evidence_status"] = "UNKNOWN_NO_EVIDENCE"
             without_evidence.append(toolkit_id)
         elif bucket["failed"]:
             bucket["evidence_status"] = "FAIL"
+        elif bucket["not_run"] or bucket["unknown"] or not bucket["passed"]:
+            # Invariant: not_run > 0 => evidence_status != PASS.
+            bucket["evidence_status"] = "PARTIAL"
         else:
             bucket["evidence_status"] = "PASS"
     if without_evidence and not test_missing:
@@ -130,6 +166,14 @@ def audit_toolkits(release_dir):
             "passed": passed,
             "failed": failed,
             "skipped": skipped,
+            "not_run": not_run,
+            "unknown": unknown,
+            "total_cases": passed + failed + skipped + not_run + unknown,
+            "executed_cases": passed + failed,
+            "executed_case_pass_rate": rate(passed, passed + failed),
+            "completion_rate": rate(
+                passed + failed,
+                passed + failed + skipped + not_run + unknown),
             "pass_rate": rate(passed, passed + failed),
         },
         "aggregate_sources": aggregate_sources,
