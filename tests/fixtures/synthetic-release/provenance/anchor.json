@@ -1,0 +1,8 @@
+{
+  "release": "synthetic-release",
+  "sha256sums_sha256": "1809de9a5ec618fc807b22363be7f28de92e248749c05a93c6061ffff5e38f61",
+  "external_anchor": {
+    "type": "published-hash",
+    "reference": "synthetic-external-anchor-reference"
+  }
+}
