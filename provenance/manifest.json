@@ -1,0 +1,8 @@
+{
+  "release": "2026-12-06",
+  "generated": "2026-12-06",
+  "schema_version": "1.0",
+  "files": 31,
+  "sanitization": "anonymous ids, generic categories; no business data, credentials, or private decisions",
+  "method": "datasets generated from recorded queue/graph/reports; missing data marked unknown/missing, never fabricated"
+}
