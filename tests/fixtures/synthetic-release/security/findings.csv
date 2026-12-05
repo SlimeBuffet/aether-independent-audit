@@ -1,0 +1,3 @@
+id,title,severity,status,dataset_label
+synthetic-finding-1,Synthetic finding one,low,closed,SYNTHETIC
+synthetic-finding-2,Synthetic finding two,medium,resolved,SYNTHETIC
