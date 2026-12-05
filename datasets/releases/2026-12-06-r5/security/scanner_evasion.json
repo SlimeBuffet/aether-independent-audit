@@ -1,0 +1,54 @@
+{
+  "release": "2026-12-06-r5",
+  "temuan": "D04-002",
+  "status": "TERBUKA (remediasi sebagian)",
+  "sebelum": {
+    "terdeteksi": "3/18",
+    "generik_biner": "1/18",
+    "lolos": "14/18",
+    "teknik_lolos": [
+      "base64",
+      "hex",
+      "ROT13",
+      "URL-encoded",
+      "terbalik",
+      "spasi antar karakter",
+      "underscore antar karakter",
+      "zero-width",
+      "homoglyph",
+      "terbagi antar baris",
+      "terbagi antar berkas (2)",
+      "hanya nama berkas",
+      "di __pycache__"
+    ]
+  },
+  "sesudah_scanner_diperkuat": {
+    "terdeteksi": "18/18",
+    "lolos": "0/18",
+    "false_positive": "0/24 berkas bersih",
+    "perkuatan": [
+      "casefold",
+      "NFKC + confusable Cyrillic/Greek + kupas diakritik/zero-width",
+      "varian compact anti pemisah/multiline",
+      "dekode rekursif maks 2 lapis: base64/base64url, hex, ROT13, URL-encoding; istilah terbalik",
+      "nama berkas/path dipindai",
+      "tanpa pengecualian berbasis nama; allowlist hanya pasangan path+sha256 persis",
+      "biner/__pycache__ dipindai (utf-8-ignore + latin-1)",
+      "gabungan compact antar berkas urut path",
+      "pola secret generik pada teks ternormalisasi tanpa mengeluarkan nilai"
+    ]
+  },
+  "evasi_residual_terbukti_lolos": [
+    "leetspeak (substitusi angka mengganti huruf)",
+    "penyisipan karakter acak di antara huruf istilah"
+  ],
+  "belum_tertangkap_dicatat": [
+    "istilah terenkripsi/terkompresi",
+    "istilah di dalam gambar (perlu OCR)",
+    "homoglyph di luar peta confusable",
+    "terbagi antar berkas tidak berurutan/diselingi isi panjang",
+    "istilah pendek <6 karakter pada jalur compact"
+  ],
+  "adopsi": "modul scanner pengganti drop-in tersedia lokal; generator vault belum mengadopsinya dan daftar deny-term privat tidak dibuka dalam pekerjaan r5",
+  "label_hasil_yang_sah": "tidak ditemukan pola pada n/m berkas — bukan terbukti bersih"
+}

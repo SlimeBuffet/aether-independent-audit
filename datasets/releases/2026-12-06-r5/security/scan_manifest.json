@@ -1,0 +1,43 @@
+{
+  "release": "2026-12-06-r5",
+  "scanned_at": "2026-12-05T20:57:27.925882+00:00",
+  "commit_shas": {
+    "public-audit": "439ff2131ea5f5e169caa391308ae4ab97082d42",
+    "private-vault": "6a811f47b425b790a5c0bd3ce9996bcdbfe0d352",
+    "private-toolkit-registry": "a855822e43a6cba0d3000b9685215daeae6e3722"
+  },
+  "scope": "seluruh berkas working tree 3 repo lokal (public audit, private vault, private toolkit registry) saat scan, kecuali .git/__pycache__ dan berkas hasil scan r5 yang dibuat sesudahnya (tercatat di exclusions). commit_shas mempin HEAD tiap repo; kerja belum ter-commit ikut dipindai tetapi tidak ada di commit tersebut.",
+  "files_scanned": 253,
+  "files_in_scope": 253,
+  "files_scanned_by_repo": {
+    "public-audit": 227,
+    "private-vault": 11,
+    "private-toolkit-registry": 15
+  },
+  "dataset_file_count": 38,
+  "file_list_sha256": "47442276d01e70f7bd162ac21701523bd33bac2e047632f9f543629348b70738",
+  "findings_total": 14,
+  "findings_open": 12,
+  "findings_composition": "2 info closed (konten privat disengaja di vault) + 12 temuan threat review terbuka (S1=3,S2=6,S3=3); lihat findings.csv",
+  "scanner": "pola secret generik saja (header private-key, token GitHub, kunci API, AKIA, JWT, Slack, bearer, path-home, email) pada isi berkas termasuk biner (utf-8-ignore + latin-1); daftar deny-term privat TIDAK dibuka/dijalankan ulang dalam pekerjaan r5",
+  "generic_pattern_hits": [],
+  "exclusions": [
+    {
+      "path": ".git/, __pycache__/",
+      "reason": "internal version control dan cache bytecode, bukan konten rilis"
+    },
+    {
+      "path": "datasets/releases/2026-12-06-r5/security/scan_manifest.json, sanitization_report.md, provenance/SHA256SUMS, provenance/manifest.json, reports/2026-12-06-r5/metrics.json",
+      "reason": "berkas hasil scan/audit r5 yang dibuat sesudah scan; integritasnya dicakup provenance SHA-256"
+    },
+    {
+      "path": "_parts/ dan *.paths0 staging build (di luar 3 repo)",
+      "reason": "bukan bagian repo mana pun; tidak diterbitkan; tercatat sebagai temuan terbuka D04-005"
+    }
+  ],
+  "limitations": [
+    "Scan pola generik saja; tidak membuktikan ketiadaan secret dalam encoding lain atau makna privat. Label sah: tidak ditemukan pola pada n/m berkas.",
+    "Deny-term privat tidak dijalankan ulang; sanitasi penuh tidak terbukti oleh scan ini (D04-002 terbuka).",
+    "Cakupan 3 repo self-attested; auditor memvalidasi pohon dataset, jumlah per repo, dan daftar file bila dinyatakan, tanpa jangkar eksternal (D04-001 terbuka)."
+  ]
+}
