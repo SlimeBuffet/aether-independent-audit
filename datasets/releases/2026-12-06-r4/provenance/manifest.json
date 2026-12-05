@@ -1,0 +1,7 @@
+{
+  "release": "2026-12-06-r4",
+  "generated_at": "2026-12-05T20:08:37+00:00",
+  "files": 32,
+  "algorithm": "sha256",
+  "note": "every r4 file except SHA256SUMS itself; r4 = r3 datasets with fresh security scan"
+}
