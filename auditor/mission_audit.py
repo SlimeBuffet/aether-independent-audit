@@ -1,6 +1,14 @@
 """Mission audit: outcome rates recomputed from released mission
 records. Every rate uses missions started as its denominator, and
-missions with unknown outcomes stay in that denominator."""
+missions with unknown outcomes stay in that denominator.
+
+Release 2026-12-06-r2 rename (external evaluation, score 70/100): the
+metric formerly called ``verified_success_rate`` only proved that a
+mission note *mentioned* independent verification. It is now reported
+as ``note_marked_independent_verification_rate``. The legacy column
+name ``verified_success`` is still accepted on input so older releases
+remain auditable, but it is reported under the honest name.
+"""
 
 from __future__ import annotations
 
@@ -26,19 +34,23 @@ def audit_missions(release_dir):
 
     PASS means: the dataset is present and readable, ids are unique,
     and every mission has a resolved (completed/failed) status plus
-    parseable verified-success, autonomy, intervention, and retry
-    fields. A low success rate is a reported metric, not an audit
-    failure; an unknown outcome is an unresolved anomaly.
+    parseable note-marked-verification, autonomy, intervention, retry,
+    attempt, and acceptance-criteria fields. A low rate is a reported
+    metric, not an audit failure; an unknown outcome or an unrecorded
+    field is an unresolved anomaly.
     """
     records, missing, anomalies = load_domain(
         Path(release_dir), "missions", ("missions", "mission"))
 
     ids = []
     completed = failed = unknown = 0
-    verified_success = autonomous = 0
+    note_marked = autonomous = 0
     intervention_total = missions_with_intervention = 0
     unknown_autonomous = unknown_intervention = unknown_retry = 0
+    unknown_attempt = unknown_criteria = 0
     retry_total = missions_with_retry = 0
+    acceptance = Counter()
+    verification_levels = Counter()
 
     for index, record in enumerate(records):
         mission_id = field(record, "id", "mission_id", "name", "mission")
@@ -64,13 +76,34 @@ def audit_missions(release_dir):
                 f"mission {mission_id} has unrecognised status: "
                 f"{status_raw!r}")
 
-        verified = parse_bool(field(
-            record, "verified_success", "verified", "success_verified"))
-        if verified is None:
+        marked = parse_bool(field(
+            record, "note_marked_independent_verification",
+            # Legacy r1 column name, accepted on input only; reported
+            # under the honest r2 name.
+            "verified_success", "verified", "success_verified"))
+        if marked is None:
             anomalies.append(
-                f"mission {mission_id} lacks a boolean verified_success")
-        elif verified:
-            verified_success += 1
+                f"mission {mission_id} lacks a boolean "
+                "note_marked_independent_verification")
+        elif marked:
+            note_marked += 1
+
+        level = field(record, "verification_level")
+        if level is not None:
+            verification_levels[str(level)] += 1
+
+        acc = parse_bool(field(record, "acceptance_test_passed",
+                               "acceptance_passed"))
+        acceptance["true" if acc is True else
+                   "false" if acc is False else "unknown"] += 1
+
+        attempt = field(record, "attempt_id")
+        if attempt is None or str(attempt).strip().lower() == "unknown":
+            unknown_attempt += 1
+        criteria = field(record, "acceptance_criteria_ref",
+                         "acceptance_criteria")
+        if criteria is None or str(criteria).strip().lower() == "unknown":
+            unknown_criteria += 1
 
         is_autonomous = parse_bool(field(
             record, "autonomous", "is_autonomous", "completed_autonomously"))
@@ -104,6 +137,16 @@ def audit_missions(release_dir):
         anomalies.append(f"human intervention unknown for {unknown_intervention} missions (not recorded)")
     if unknown_retry:
         anomalies.append(f"retry count unknown for {unknown_retry} missions (not recorded)")
+    if unknown_attempt:
+        anomalies.append(f"attempt_id unknown for {unknown_attempt} missions (not recorded)")
+    if unknown_criteria:
+        anomalies.append(
+            f"acceptance criteria reference unknown for {unknown_criteria} "
+            "missions (not pre-registered/recorded)")
+    if acceptance["unknown"]:
+        anomalies.append(
+            f"acceptance outcome unknown for {acceptance['unknown']} "
+            "missions (no explicit PASS/FAIL recorded, or both)")
     duplicate_ids = sorted(i for i, c in Counter(ids).items() if c > 1)
     for mission_id in duplicate_ids:
         anomalies.append(f"duplicate mission id: {mission_id}")
@@ -115,22 +158,30 @@ def audit_missions(release_dir):
         "failed": failed,
         "unknown": unknown,
         "completion_rate": rate(completed, started),
-        "verified_success_count": verified_success,
-        "verified_success_rate": rate(verified_success, started),
+        "note_marked_independent_verification_count": note_marked,
+        "note_marked_independent_verification_rate": rate(note_marked, started),
+        "verification_levels": dict(sorted(verification_levels.items())),
+        "acceptance_test_passed_counts": {
+            k: acceptance[k] for k in ("true", "false", "unknown")},
         "autonomous_count": autonomous,
         "autonomous_rate": rate(autonomous, started) if unknown_autonomous < started else None,
         "intervention_total": intervention_total,
         "missions_with_intervention": missions_with_intervention,
         "intervention_rate": rate(missions_with_intervention, started) if unknown_intervention < started else None,
-        "mean_interventions_per_mission": rate(intervention_total, started),
+        "mean_interventions_per_mission": (
+            rate(intervention_total, started)
+            if unknown_intervention < started else None),
         "retry_total": retry_total,
         "missions_with_retry": missions_with_retry,
         "retry_rate": rate(missions_with_retry, started) if unknown_retry < started else None,
-        "mean_retries_per_mission": rate(retry_total, started),
+        "mean_retries_per_mission": (
+            rate(retry_total, started) if unknown_retry < started else None),
         "duplicate_id_count": len(duplicate_ids),
         "unknown_autonomous_count": unknown_autonomous,
         "unknown_intervention_count": unknown_intervention,
         "unknown_retry_count": unknown_retry,
+        "unknown_attempt_id_count": unknown_attempt,
+        "unknown_acceptance_criteria_count": unknown_criteria,
     }
     passed = not missing and not anomalies and bool(records)
     if not records and not missing:

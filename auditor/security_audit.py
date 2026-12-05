@@ -1,15 +1,23 @@
 """Security evidence audit: finding counts by severity and status,
-recomputed from the released findings records."""
+plus scan-coverage evidence, recomputed from the released records.
+
+Release 2026-12-06-r2 (external evaluation): a security PASS must
+state its scan scope. ``security/scan_manifest.json`` is required
+evidence: files scanned vs files in scope, exclusions with reasons.
+Missing manifest or incomplete coverage is an unresolved anomaly,
+never silently treated as a clean full scan.
+"""
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from pathlib import Path
 
 try:
-    from ._common import field, load_domain, result
+    from ._common import field, load_domain, parse_count, rate, result
 except ImportError:  # pragma: no cover
-    from _common import field, load_domain, result
+    from _common import field, load_domain, parse_count, rate, result
 
 SEVERITIES = {"critical", "high", "medium", "low", "info", "informational"}
 OPEN = {"open", "unresolved", "pending", "in_progress", "in-progress",
@@ -18,17 +26,61 @@ CLOSED = {"closed", "resolved", "fixed", "mitigated", "false_positive",
           "false-positive", "wontfix", "won't fix", "duplicate"}
 
 
+def _scan_coverage(release_dir, anomalies):
+    """Read security/scan_manifest.json; return coverage metrics."""
+    path = Path(release_dir) / "security" / "scan_manifest.json"
+    if not path.is_file():
+        anomalies.append(
+            "security scan manifest missing: scan scope/coverage "
+            "unknown, PASS would be unscoped")
+        return {"manifest_present": False, "files_scanned": None,
+                "files_in_scope": None, "coverage_rate": None,
+                "exclusions": []}
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        anomalies.append(f"security scan manifest unreadable: {exc}")
+        return {"manifest_present": True, "files_scanned": None,
+                "files_in_scope": None, "coverage_rate": None,
+                "exclusions": []}
+    scanned = parse_count(manifest.get("files_scanned",
+                                       manifest.get(
+                                           "files_scanned_by_builtin_scanner")))
+    in_scope = parse_count(manifest.get("files_in_scope",
+                                        manifest.get(
+                                            "package_files_in_manifest")))
+    exclusions = manifest.get("exclusions", [])
+    if scanned is None or in_scope is None:
+        anomalies.append(
+            "security scan manifest lacks files_scanned/files_in_scope; "
+            "coverage unknown")
+    elif scanned < in_scope:
+        anomalies.append(
+            f"security scan incomplete: {scanned}/{in_scope} files "
+            "scanned; unscanned files are not evidence of cleanliness")
+    return {
+        "manifest_present": True,
+        "scope": manifest.get("scope"),
+        "files_scanned": scanned,
+        "files_in_scope": in_scope,
+        "coverage_rate": rate(scanned, in_scope)
+        if scanned is not None and in_scope else None,
+        "exclusions": exclusions,
+    }
+
+
 def audit_security(release_dir):
     """Audit ``<release_dir>/security`` and return a result dict.
 
     PASS means: the findings dataset is present and readable (an
     explicit empty dataset is valid evidence of no findings), ids are
-    unique, severity/status values are recognised, and no critical or
-    high finding is still open. Other open findings are reported as
-    unresolved anomalies.
+    unique, severity/status values are recognised, no finding is
+    open, and the scan manifest shows complete coverage of its stated
+    scope. Zero findings within a partial scan is not a PASS.
     """
+    release_dir = Path(release_dir)
     records, missing, anomalies = load_domain(
-        Path(release_dir), "security", ("findings", "finding", "security"))
+        release_dir, "security", ("findings", "finding", "security"))
 
     ids = []
     by_severity, by_status = Counter(), Counter()
@@ -71,6 +123,7 @@ def audit_security(release_dir):
     for finding_id in duplicate_ids:
         anomalies.append(f"duplicate security finding id: {finding_id}")
 
+    coverage = _scan_coverage(release_dir, anomalies)
     metrics = {
         "findings_count": len(records),
         "by_severity": dict(sorted(by_severity.items())),
@@ -78,6 +131,7 @@ def audit_security(release_dir):
         "open_count": open_count,
         "open_critical_high_count": open_critical_high,
         "duplicate_id_count": len(duplicate_ids),
+        "scan_coverage": coverage,
     }
     passed = not missing and not anomalies
     return result(passed, metrics, missing, anomalies)

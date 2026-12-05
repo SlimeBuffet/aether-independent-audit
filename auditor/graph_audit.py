@@ -36,7 +36,7 @@ def audit_graph(release_dir):
             anomalies.append(f"graph node #{index} has no id")
             continue
         node_ids.append(str(node_id))
-        node_type = field(node, "type", "kind", "category", default="unknown")
+        node_type = field(node, "node_type", "type", "kind", "category", default="unknown")
         node_types[str(node_type)] += 1
 
     id_counts = Counter(node_ids)
@@ -53,7 +53,7 @@ def audit_graph(release_dir):
     for index, edge in enumerate(edges):
         source = field(edge, "source", "source_id", "from", "src")
         target = field(edge, "target", "target_id", "to", "dst")
-        relation = field(edge, "type", "relation", "relationship",
+        relation = field(edge, "relation_type", "type", "relation", "relationship",
                          "label", default="unknown")
         if source is None or target is None:
             invalid_edges += 1
