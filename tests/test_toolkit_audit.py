@@ -84,6 +84,59 @@ class ToolkitAuditTests(unittest.TestCase):
             ["evidence_status"], "UNKNOWN_NO_EVIDENCE")
         self.assertEqual(result["status"], "FAIL")
 
+    def test_not_run_never_passes_toolkit_or_audit(self):
+        # Negative test (evaluator P0): NOT_RUN is explicit, counted,
+        # and can never yield per-toolkit or overall PASS.
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_toolkits(
+                tmp,
+                "toolkit_id,test,status\n"
+                "synthetic-toolkit-1,synthetic-a,passed\n"
+                "synthetic-toolkit-1,synthetic-b,NOT_RUN\n")
+            result = audit_toolkits(release)
+        metrics = result["metrics"]
+        bucket = metrics["per_toolkit"]["synthetic-toolkit-1"]
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(metrics["per_case"]["not_run"], 1)
+        self.assertEqual(bucket["not_run"], 1)
+        self.assertEqual(bucket["evidence_status"], "PARTIAL")
+        self.assertNotEqual(bucket["evidence_status"], "PASS")
+        # Executed rate 1.0 must not hide completion 1/2.
+        self.assertEqual(bucket["executed_case_pass_rate"], 1.0)
+        self.assertEqual(bucket["completion_rate"], 0.5)
+        self.assertEqual(metrics["per_case"]["executed_case_pass_rate"], 1.0)
+        self.assertEqual(metrics["per_case"]["completion_rate"], 0.5)
+        self.assertEqual(metrics["per_case"]["total_cases"], 2)
+
+    def test_not_run_variants_and_only_not_run_is_partial(self):
+        for variant in ("not_run", "not run", "not-run", "NotRun"):
+            with tempfile.TemporaryDirectory() as tmp:
+                release = write_toolkits(
+                    tmp,
+                    "toolkit_id,test,status\n"
+                    f"synthetic-toolkit-1,synthetic-a,{variant}\n")
+                result = audit_toolkits(release)
+            bucket = result["metrics"]["per_toolkit"]["synthetic-toolkit-1"]
+            self.assertEqual(bucket["not_run"], 1, variant)
+            self.assertEqual(bucket["evidence_status"], "PARTIAL", variant)
+            self.assertEqual(result["status"], "FAIL", variant)
+            self.assertIsNone(bucket["executed_case_pass_rate"], variant)
+            self.assertEqual(bucket["completion_rate"], 0.0, variant)
+
+    def test_unknown_status_counted_and_never_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_toolkits(
+                tmp,
+                "toolkit_id,test,status\n"
+                "synthetic-toolkit-1,synthetic-a,passed\n"
+                "synthetic-toolkit-1,synthetic-b,banana\n")
+            result = audit_toolkits(release)
+        bucket = result["metrics"]["per_toolkit"]["synthetic-toolkit-1"]
+        self.assertEqual(result["metrics"]["per_case"]["unknown"], 1)
+        self.assertEqual(bucket["unknown"], 1)
+        self.assertEqual(bucket["evidence_status"], "PARTIAL")
+        self.assertEqual(result["status"], "FAIL")
+
 
 if __name__ == "__main__":
     unittest.main()
