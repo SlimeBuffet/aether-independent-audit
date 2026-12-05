@@ -1,0 +1,51 @@
+{
+  "release": "2026-12-06-r2",
+  "correction_of": "2026-12-06",
+  "source": {
+    "file": "queue.json",
+    "sha256": "46c09958f727a1cb5648dbf9704066bfe92c91f8204e146c6ca65f15819c130d",
+    "mission_set": "identical 138 mission ids as r1; queue items added after r1 excluded",
+    "generated_at": "2026-12-05T19:27:14.746976+00:00"
+  },
+  "total_missions": 138,
+  "counts_by_final_status": {
+    "completed": 138
+  },
+  "counts_by_task_type": {
+    "candidate_adoption": 5,
+    "capability_build": 4,
+    "deepening": 5,
+    "graph_maintenance": 74,
+    "knowledge_gap": 6,
+    "subdomain_gap": 44
+  },
+  "counts_by_verification_level": {
+    "note_marked_independent_verification": 71,
+    "self_reported": 57,
+    "unknown": 10
+  },
+  "denominator_started": 138,
+  "completion_rate": 1.0,
+  "note_marked_independent_verification_count": 71,
+  "note_marked_independent_verification_rate": 0.5145,
+  "independent_verification_mentioned_count": 74,
+  "acceptance_test_passed_counts": {
+    "true": 40,
+    "false": 5,
+    "unknown": 93
+  },
+  "autonomous_success_rate": null,
+  "autonomous_success_rate_reason": "human_intervention not recorded for any historical mission",
+  "corrections_vs_r1": [
+    "r1 labelled 74 missions verified_success=true from note mentions alone, including any note recording a failed re-grade; r2 renames the metric to note_marked_independent_verification and disqualifies notes with a recorded failure.",
+    "r1 acceptance checked PASS before FAIL, so PASS+FAIL notes counted as passed; r2 counts mixed evidence as unknown.",
+    "Statuses are as of r2 generation for the same 138 ids: the one mission running at r1 snapshot has since completed, so completion is 138/138 in r2 vs 137/138 in r1. This is a status update, not a reclassification.",
+    "attempt_id, retry_count, human_intervention and acceptance_criteria_ref are explicit unknown columns; historical values were not recorded and are not invented. Future missions use schemas/missions_event.schema.json."
+  ],
+  "limitations": [
+    "Note-marked verification proves a mention without a recorded failure in the note; not rigour, blindness, or truth.",
+    "Queue notes are the only historical source; acceptance criteria were not pre-registered per mission.",
+    "One observed attempt per mission in mission_events.jsonl; unrecorded retries/interventions remain invisible.",
+    "started date is queue discovery time (first_seen)."
+  ]
+}
