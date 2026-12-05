@@ -6,5 +6,8 @@
   "exclusions": [],
   "commit_shas": {
     "synthetic": "0000000000000000000000000000000000000000"
+  },
+  "files_scanned_by_repo": {
+    "synthetic": 2
   }
 }
