@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-06-r4
+
+- Security auditor validates `manifest.release` against the audited
+  release and requires per-repository `commit_shas`; a stale manifest
+  carried from an earlier release now FAILs (r3 shipped the r2
+  manifest and passed — corrected, r3 snapshot unchanged).
+- Fresh scan of all three repositories: 178/178 files, 0 open
+  findings; manifest records release, scan time, commit SHAs, scope,
+  and exclusion reasons. Regression tests for stale/unpinned
+  manifests (43 tests).
+
 All notable changes to the auditor, methodology, and evidence
 releases are recorded here. Dates use `YYYY-MM-DD`.
 
