@@ -1,0 +1,58 @@
+{
+  "release": "2026-12-06-r3",
+  "total_toolkits_counted_from_disk": 30,
+  "with_tests": 25,
+  "with_readme_in_toolkit_dir": 23,
+  "per_case_test_evidence": {
+    "toolkits_with_evidence": 0,
+    "toolkits_without_evidence": 30,
+    "evidence_status": "UNKNOWN_NO_EVIDENCE for every toolkit; aggregate rows do not create per-toolkit evidence"
+  },
+  "aggregate_sources_reported_separately": [
+    {
+      "granularity": "aggregate",
+      "scope": "toolkit wave, teams A-C bundled tests rerun by independent verifier",
+      "tests_run": 73,
+      "tests_passed": 73,
+      "source": "skill-toolkits verifier report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "toolkit wave, all 23 toolkits after adding team-D tests",
+      "tests_run": 102,
+      "tests_passed": 102,
+      "source": "skill-toolkits fix-2 report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "defect_001 toolkit after repair (incl. array-of-$ref fixtures)",
+      "tests_run": 13,
+      "tests_passed": 13,
+      "source": "skill-toolkits fix report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "defect_002 toolkit after repair (incl. zero/negative boundary cases)",
+      "tests_run": 7,
+      "tests_passed": 7,
+      "source": "skill-toolkits fix report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "public package unit tests (see security/)",
+      "tests_run": 15,
+      "tests_passed": 15,
+      "source": "public-release test evidence"
+    }
+  ],
+  "aggregate_warning": "scopes may overlap (verifier sample is a subset of the wave; retests overlap wave tests); never sum into a unique-test total. The r1 auditor summed them as 210/210; that figure is retracted.",
+  "corrections_vs_r1": [
+    "Aggregate rows listed per source; 210/210 summed figure retracted.",
+    "Every toolkit explicitly UNKNOWN_NO_EVIDENCE for per-case tests instead of an empty bucket that passed."
+  ],
+  "limitations": [
+    "Per-case results were not recorded for the first wave.",
+    "Two repaired toolkits keep failure history + retest aggregates (13/13, 7/7); post-repair scores unknown."
+  ],
+  "carried_over_from": "2026-12-06-r2 (snapshot data unchanged in r3)"
+}
