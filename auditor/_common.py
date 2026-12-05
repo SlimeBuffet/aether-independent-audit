@@ -11,13 +11,43 @@ Dataset layout expected under ``datasets/releases/<release>/``::
 
 A domain path may also be a single file instead of a directory.
 Missing or unreadable evidence is reported, never raised as a crash.
+
+Blind holdout BLIND-HOLDOUT-003 (H3604-H3608): parser robustness is
+part of evidence integrity. A shadow dataset file (same stem, other
+extension, different records -- e.g. ``nodes.json`` beside the
+``nodes.csv`` actually read) is an anomaly, never silently ignored;
+duplicate CSV headers and rows with extra/missing columns are errors,
+never silently overwritten/dropped; non-UTF-8 bytes and excessively
+nested JSON produce a clean FAIL, never a crash.
+
+Blind holdout BLIND-HOLDOUT-004 (H4603): the same shadow rule applies
+inside one JSON file. A container object holding two record lists
+(``records`` beside a contradictory ``data``/``items``) carries two
+datasets; only reading the convenient one is an anomaly. Identical
+lists under two keys are a harmless duplicate encoding.
+
+External anchor (H4201/H4208/H4610): a self-attested manifest or
+SHA256SUMS can never prove its own authenticity offline -- an
+invented 40-hex SHA is indistinguishable from a real one. The honest
+design is therefore: no full PASS without a declared external anchor
+(``external_anchor``: type + reference + digest binding the claim),
+whose internal consistency the auditor recomputes. The auditor does
+NOT claim to verify the external publication itself (that needs the
+external system); metrics label the anchor accordingly. An attacker
+who fabricates a self-consistent anchor still passes the internal
+check -- that residual is stated, not hidden -- but a claim with no
+anchor at all, or a tampered claim whose anchor was not updated,
+FAILs instead of PASSing as if externally verified.
 """
 
 from __future__ import annotations
 
 import csv
+import hashlib
+import io
 import json
 import math
+import re
 from pathlib import Path
 
 EXTENSIONS = (".csv", ".jsonl", ".json")
@@ -49,8 +79,49 @@ def _strict_object(pairs):
     return dict(pairs)
 
 
+MAX_JSON_DEPTH = 100
+
+
+class ExcessiveNestingError(ValueError):
+    """JSON nested beyond MAX_JSON_DEPTH (H3608).
+
+    A 5000-deep document either crashes recursive parsers/consumers
+    (RecursionError) or, where the C scanner survives it, smuggles a
+    record no auditor field can meaningfully inspect. Dataset
+    records are flat; depth beyond the cap is rejected explicitly
+    and deterministically, independent of the interpreter recursion
+    limit.
+    """
+
+
+def _check_json_depth(text):
+    depth = 0
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "[{":
+            depth += 1
+            if depth > MAX_JSON_DEPTH:
+                raise ExcessiveNestingError(
+                    f"JSON nested deeper than {MAX_JSON_DEPTH} levels; "
+                    "record structure is not auditable evidence")
+        elif char in "]}":
+            depth -= 1
+
+
 def strict_json_loads(text):
     """``json.loads`` that rejects duplicate object keys at any depth."""
+    _check_json_depth(text)
     return json.loads(text, object_pairs_hook=_strict_object)
 
 
@@ -84,15 +155,51 @@ def read_records(path):
     records, errors = [], []
     try:
         text = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as exc:
+        # H3607: latin-1 (or any non-UTF-8) bytes are unreadable
+        # evidence -- a clean FAIL, never a UnicodeDecodeError crash.
+        return [], [f"file {path} is not valid UTF-8 ({exc}); "
+                    "dataset encoding is not auditable evidence"]
     except OSError as exc:
         return [], [f"unreadable file {path}: {exc}"]
     suffix = path.suffix.lower()
     if suffix == ".csv":
-        reader = csv.DictReader(text.splitlines())
+        # StringIO, not splitlines: a quoted field may contain an
+        # embedded newline (H4609); splitlines would shred the row
+        # and hide the control character from the audits.
+        reader = csv.DictReader(io.StringIO(text))
         if reader.fieldnames is None:
             return [], [f"empty CSV file {path}"]
+        # H3605: field lookup is case-insensitive, so a repeated
+        # header (id,id or Id,id) silently overwrites a column.
+        folded = [str(h).strip().lower() for h in reader.fieldnames]
+        duplicates = sorted({h for h in folded if folded.count(h) > 1})
+        if duplicates:
+            errors.append(
+                f"{path}: duplicate CSV header(s) "
+                + ", ".join(repr(h) for h in duplicates)
+                + "; later column would silently overwrite the first")
+        if any(not h for h in folded):
+            errors.append(f"{path}: CSV header has an empty column name")
         for line_no, row in enumerate(reader, start=2):
-            if row is None or all(v in (None, "") for v in row.values()):
+            if row is None or all(
+                    v in (None, "") for k, v in row.items()
+                    if k is not None) and not row.get(None):
+                continue
+            # H3606: extra columns land under DictReader's None key
+            # and were dropped silently (a FAIL hidden there audited
+            # as PASS); missing columns are None values. Both are
+            # malformed evidence, reported per row.
+            if row.get(None):
+                errors.append(
+                    f"{path}:{line_no}: row has extra column(s) beyond "
+                    f"the {len(reader.fieldnames)}-column header: "
+                    f"{row[None]!r}; extra data must not be dropped")
+                continue
+            if any(v is None for v in row.values()):
+                errors.append(
+                    f"{path}:{line_no}: row has fewer columns than "
+                    "the header; missing values must not be invented")
                 continue
             records.append(
                 {str(k).strip(): (v.strip() if isinstance(v, str) else v)
@@ -105,7 +212,8 @@ def read_records(path):
                 continue
             try:
                 value = strict_json_loads(line)
-            except DuplicateJSONKeyError as exc:
+            except (DuplicateJSONKeyError, ExcessiveNestingError,
+                    RecursionError) as exc:
                 errors.append(f"{path}:{line_no}: {exc}")
                 continue
             except json.JSONDecodeError as exc:
@@ -118,15 +226,34 @@ def read_records(path):
     elif suffix == ".json":
         try:
             value = strict_json_loads(text) if text.strip() else []
-        except DuplicateJSONKeyError as exc:
+        except (DuplicateJSONKeyError, ExcessiveNestingError,
+                RecursionError) as exc:
             return [], [f"{path}: {exc}"]
         except json.JSONDecodeError as exc:
             return [], [f"{path}: invalid JSON ({exc.msg})"]
         if isinstance(value, dict):
-            for key in ("records", "items", "data"):
-                if isinstance(value.get(key), list):
-                    value = value[key]
-                    break
+            containers = [key for key in ("records", "items", "data")
+                          if isinstance(value.get(key), list)]
+            if containers:
+                chosen = value[containers[0]]
+                # H4603: a second container key with different
+                # records is a contradictory shadow dataset inside
+                # the same file, never silently ignored.
+                for other in containers[1:]:
+                    if _canonical_records(
+                            [r for r in value[other]
+                             if isinstance(r, dict)]) != \
+                            _canonical_records(
+                                [r for r in chosen
+                                 if isinstance(r, dict)]) or \
+                            len(value[other]) != len(chosen):
+                        errors.append(
+                            f"{path}: contradictory record lists under "
+                            f"{containers[0]!r} ({len(chosen)} records) "
+                            f"and {other!r} ({len(value[other])} "
+                            "records); two datasets in one file, only "
+                            "one would be audited")
+                value = chosen
             else:
                 value = [value]
         if not isinstance(value, list):
@@ -141,6 +268,21 @@ def read_records(path):
     return records, errors
 
 
+def _canonical_records(records):
+    """Order-sensitive canonical form for shadow comparison.
+
+    Values are compared as stripped lower-case strings so the same
+    records in CSV (all strings) and JSON (typed) compare equal.
+    """
+    canonical = []
+    for record in records:
+        canonical.append(tuple(sorted(
+            (str(k).strip().lower(),
+             "" if v is None else str(v).strip().lower())
+            for k, v in record.items())))
+    return canonical
+
+
 def load_domain(release_dir, domain, stems):
     """Load one dataset component.
 
@@ -153,6 +295,29 @@ def load_domain(release_dir, domain, stems):
     if path is None:
         return [], [f"{domain}/{'|'.join(stems)} dataset file"], []
     records, errors = read_records(path)
+    # H3604: a shadow dataset -- same stem as the file read, another
+    # extension -- must not be silently ignored. Identical records
+    # are a harmless duplicate encoding; different (or unreadable)
+    # records mean the release carries two contradictory datasets
+    # and the auditor read only the convenient one.
+    if domain_path.is_dir():
+        for ext in EXTENSIONS:
+            shadow = domain_path / f"{path.stem}{ext}"
+            if shadow == path or not shadow.is_file():
+                continue
+            shadow_records, shadow_errors = read_records(shadow)
+            if shadow_errors:
+                errors = errors + [
+                    f"shadow dataset {domain}/{shadow.name} beside "
+                    f"{domain}/{path.name} is unreadable: {err}"
+                    for err in shadow_errors]
+            elif _canonical_records(shadow_records) != \
+                    _canonical_records(records):
+                errors = errors + [
+                    f"shadow dataset {domain}/{shadow.name} beside "
+                    f"{domain}/{path.name} contains different records "
+                    f"({len(shadow_records)} vs {len(records)}); "
+                    "contradictory datasets, only one was audited"]
     return records, [], errors
 
 
@@ -209,6 +374,78 @@ def rate(numerator, denominator):
     if not denominator:
         return None
     return round(numerator / denominator, 6)
+
+
+ANCHOR_TYPES = {"published-hash", "signed-attestation",
+                "external-registry", "git-remote"}
+ANCHOR_STATUS_OK = ("declared-and-internally-consistent "
+                    "(external publication not verifiable offline)")
+ANCHOR_STATUS_MISSING = "missing (self-attested, no external anchor)"
+
+
+def canonical_digest(payload):
+    """SHA-256 of canonical JSON (sorted keys, compact separators)."""
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False, default=str)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def validate_external_anchor(anchor, expected_digest,
+                             forbidden_references=()):
+    """Validate an ``external_anchor`` declaration.
+
+    Returns a list of problems (empty when the anchor is declared and
+    internally consistent). *expected_digest* is the auditor-recomputed
+    digest the anchor must bind; pass None to check declaration shape
+    only. This never verifies the external publication itself.
+    """
+    problems = []
+    if not isinstance(anchor, dict) or not anchor:
+        return ["no external_anchor declared; the claim is "
+                "self-attested with no external anchor and must not "
+                "PASS as if externally verified"]
+    anchor_type = anchor.get("type")
+    if anchor_type not in ANCHOR_TYPES:
+        problems.append(
+            f"external_anchor.type {anchor_type!r} is not one of "
+            f"{sorted(ANCHOR_TYPES)}")
+    reference = anchor.get("reference")
+    if not isinstance(reference, str) or len(reference.strip()) < 8:
+        problems.append(
+            "external_anchor.reference is missing or too short to "
+            f"identify an external publication: {reference!r}")
+    elif reference.strip() in {str(r) for r in forbidden_references}:
+        problems.append(
+            "external_anchor.reference merely repeats a claimed "
+            "commit SHA; an anchor must point outside the claim")
+    if expected_digest is not None:
+        digest = anchor.get("digest_sha256")
+        if not (isinstance(digest, str)
+                and re.fullmatch(r"[0-9a-f]{64}", digest)):
+            problems.append(
+                "external_anchor.digest_sha256 is not a SHA-256 "
+                f"digest: {digest!r}")
+        elif digest != expected_digest:
+            problems.append(
+                "external_anchor.digest_sha256 does not match the "
+                "auditor-recomputed digest of the claim; the anchor "
+                "does not bind this manifest/provenance (stale or "
+                "fabricated anchor)")
+    return problems
+
+
+def case_variant_groups(ids):
+    """Groups of ids that differ only by case (H4604-H4606).
+
+    Returns a sorted list of sorted variant lists. Exact duplicates
+    are reported separately by callers; a group here always holds at
+    least two distinct spellings of one folded id.
+    """
+    folded = {}
+    for value in ids:
+        folded.setdefault(str(value).strip().lower(), set()).add(str(value))
+    return sorted(sorted(variants) for variants in folded.values()
+                  if len(variants) > 1)
 
 
 def result(status_pass, metrics, missing, anomalies):

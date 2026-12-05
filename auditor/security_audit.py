@@ -42,6 +42,37 @@ consistent with ``files_in_scope`` (a larger excluded universe must
 be declared via ``total_files`` >= in-scope + excluded); ``scope``
 and a parseable, non-future ``scanned_at`` are required; duplicate
 JSON keys in the manifest are rejected, never last-value-wins.
+
+Blind holdout BLIND-HOLDOUT-003 (H3201-H3210): plausibility bounds.
+``scanned_at`` must not predate the program era (2020) or the release
+date by more than a year; a scope declaring itself narrow ("hanya
+README") contradicts multi-file coverage claims, and a scope claiming
+the whole release contradicts a file list shorter than the dataset
+tree; file-list entries that are symlinks resolving outside the
+release are not scanned release content; exclusion admissions are
+recognised in more wordings ("omitted") and in non-boolean forms
+(``in_scope: "true"``; ``unscanned_in_scope: 0.5`` is malformed, never
+ignored); declared universes above ten million files are not
+plausible scan evidence; scanning beyond the dataset tree requires a
+declared ``dataset_file_count`` anchor; and every pinned repo needs
+per-repo evidence when more than one repo is pinned (an extra repo
+in ``commit_shas`` with only a file list is unverifiable).
+
+Blind holdout BLIND-HOLDOUT-004 (H4201-H4210): an invented commit SHA
+or invented repo is indistinguishable from a real one offline, so a
+manifest without a declared ``external_anchor`` (type + reference +
+digest binding release/scope/commit_shas/counts/scanned_at, recomputed
+by the auditor) is self-attested and never PASSes in full; the anchor
+label states that external publication itself is not verifiable
+offline (see ``_common.validate_external_anchor``). Exclusion
+admissions are recognised in Indonesian and English synonyms
+("tidak diperiksa", "never inspected"); file-list duplicates are
+detected after path normalisation ("./x" == "x"); a narrow scope
+("only the security folder") contradicts full-dataset numbers and a
+full scope ("every file in the tree") contradicts a partial file list
+or a scanned total below the dataset tree; ``scanned_at`` more than
+90 days before the release date is stale evidence; and ``wontfix``
+is not closure for critical/high findings.
 """
 
 from __future__ import annotations
@@ -53,29 +84,74 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
-    from ._common import (DuplicateJSONKeyError, field, load_domain,
-                          parse_count, rate, result, strict_json_loads)
+    from ._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
+                          DuplicateJSONKeyError, ExcessiveNestingError,
+                          canonical_digest, field, load_domain,
+                          parse_bool, parse_count, rate, result,
+                          strict_json_loads, validate_external_anchor)
 except ImportError:  # pragma: no cover
-    from _common import (DuplicateJSONKeyError, field, load_domain,
-                         parse_count, rate, result, strict_json_loads)
+    from _common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
+                         DuplicateJSONKeyError, ExcessiveNestingError,
+                         canonical_digest, field, load_domain,
+                         parse_bool, parse_count, rate, result,
+                         strict_json_loads, validate_external_anchor)
 
 SEVERITIES = {"critical", "high", "medium", "low", "info", "informational"}
 OPEN = {"open", "unresolved", "pending", "in_progress", "in-progress",
         "accepted", "acknowledged"}
 CLOSED = {"closed", "resolved", "fixed", "mitigated", "false_positive",
           "false-positive", "wontfix", "won't fix", "duplicate"}
+# H4209: wontfix is a decision not to fix, not a fix. For
+# critical/high severity it does not close the finding.
+WONTFIX = {"wontfix", "won't fix", "won_t_fix", "will_not_fix"}
 
 # H202: an exclusion admitting an in-scope file went unscanned.
-_IN_SCOPE_RE = re.compile(r"in[-\s]?scope|dalam\s+scope", re.IGNORECASE)
+_IN_SCOPE_RE = re.compile(
+    r"in[-\s]?scope|dalam\s+(?:scope|cakupan)|berkas\s+dalam|"
+    r"files?\s+in\s+(?:the\s+)?scope", re.IGNORECASE)
 _UNSCANNED_RE = re.compile(
-    r"not\s+(?:scanned|covered|included)|unscanned|skipped|"
-    r"tidak\s+(?:di)?pindai|belum\s+(?:di)?pindai|dilewati|"
-    r"tidak\s+tercakup|belum\s+tercakup", re.IGNORECASE)
+    r"not\s+(?:scanned|covered|included|inspected|checked|examined)|"
+    r"never\s+(?:inspected|scanned|checked|examined|covered)|"
+    r"unscanned|uninspected|unchecked|skipped|omitted|"
+    r"left\s+out|excluded\s+from\s+(?:the\s+)?scan|"
+    r"missing\s+from\s+(?:the\s+)?scan|"
+    r"tidak\s+(?:di)?(?:pindai|periksa|scan|cek)|"
+    r"belum\s+(?:di)?(?:pindai|periksa|scan|cek)|"
+    r"tanpa\s+(?:di)?(?:pindai|periksa)|dilewati|"
+    r"dihilangkan|terlewat|tidak\s+tercakup|belum\s+tercakup|"
+    r"tidak\s+terperiksa|belum\s+terperiksa",
+    re.IGNORECASE)
+
+# H3207: no real scan universe in this program approaches ten
+# million files; a declared universe beyond that is fabricated
+# arithmetic, however internally consistent.
+MAX_PLAUSIBLE_FILES = 10_000_000
+# H3201: scans predating the program era are not evidence for a
+# current release.
+EARLIEST_PLAUSIBLE_SCAN = datetime(2020, 1, 1, tzinfo=timezone.utc)
+# H3202/H3208: scope wording vs coverage claims.
+_NARROW_SCOPE_RE = re.compile(
+    r"\b(?:hanya|only|solely|just)\b[^.]{0,40}?"
+    r"\b(?:readme|satu\s+berkas|one\s+file|single\s+file|"
+    r"berkas\s+tunggal|folder|directory|direktori|subfolder|"
+    r"subdirectory)\b"
+    r"|\breadme[- ]only\b", re.IGNORECASE)
+_FULL_SCOPE_RE = re.compile(
+    r"\b(?:seluruh|semua|entire|whole|full|complete|every|all)\b"
+    r"[^.]{0,40}?"
+    r"\b(?:release|rilis|repo|repository|berkas|files?|tree|"
+    r"working\s+tree)\b", re.IGNORECASE)
+# H4207: a scan more than 90 days before the release date does not
+# describe the released tree.
+MAX_SCAN_AGE_DAYS = 90
 
 
 def _exclusion_admits_in_scope_unscanned(entry):
     """True when an exclusion entry admits in-scope material unscanned."""
-    if entry.get("in_scope") is True:
+    # H3205: "true" the string admits exactly what true the boolean
+    # admits; type games do not un-admit it.
+    if entry.get("in_scope") is True or \
+            parse_bool(entry.get("in_scope")) is True:
         return True
     declared = parse_count(entry.get("unscanned_in_scope"))
     if declared:
@@ -133,6 +209,21 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
                 f"security scan manifest exclusions[{index}] path is "
                 f"absolute or traverses outside the scan scope: "
                 f"{escaping!r}; exclusions must name relative paths")
+        # H3205/H3206: malformed admission fields are unverifiable
+        # claims, never silently ignored.
+        if "in_scope" in entry and not isinstance(
+                entry["in_scope"], bool):
+            anomalies.append(
+                f"security scan manifest exclusions[{index}] "
+                f"in_scope is not a boolean: {entry['in_scope']!r}; "
+                "malformed exclusion claim")
+        if "unscanned_in_scope" in entry and parse_count(
+                entry["unscanned_in_scope"]) is None:
+            anomalies.append(
+                f"security scan manifest exclusions[{index}] "
+                "unscanned_in_scope is not a valid count: "
+                f"{entry['unscanned_in_scope']!r}; malformed "
+                "exclusion claim")
         counted = False
         for count_key in ("count", "file_count", "files"):
             if count_key in entry:
@@ -181,6 +272,22 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
     return admissions, declared_excluded
 
 
+def manifest_anchor_digest(manifest):
+    """Digest an external anchor must bind for this manifest claim."""
+    return canonical_digest({
+        "release": manifest.get("release"),
+        "scope": manifest.get("scope"),
+        "commit_shas": manifest.get("commit_shas"),
+        "files_scanned": parse_count(manifest.get(
+            "files_scanned",
+            manifest.get("files_scanned_by_builtin_scanner"))),
+        "files_in_scope": parse_count(manifest.get(
+            "files_in_scope",
+            manifest.get("package_files_in_manifest"))),
+        "scanned_at": manifest.get("scanned_at"),
+    })
+
+
 def _scan_coverage(release_dir, anomalies):
     """Read security/scan_manifest.json; return coverage metrics."""
     path = Path(release_dir) / "security" / "scan_manifest.json"
@@ -195,8 +302,9 @@ def _scan_coverage(release_dir, anomalies):
         # H2207: duplicate keys are ambiguous evidence, never
         # last-value-wins ({"files_scanned": 999, ...: 2}).
         manifest = strict_json_loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError,
-            DuplicateJSONKeyError) as exc:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError,
+            DuplicateJSONKeyError, ExcessiveNestingError,
+            RecursionError) as exc:
         anomalies.append(f"security scan manifest unreadable: {exc}")
         return {"manifest_present": True, "files_scanned": None,
                 "files_in_scope": None, "coverage_rate": None,
@@ -239,6 +347,28 @@ def _scan_coverage(release_dir, anomalies):
                 "security scan manifest scanned_at is in the "
                 f"future: {scanned_at!r}; a scan that has not "
                 "happened is not evidence")
+        # H3201: a scan from 1970 predates the release, the repos,
+        # and the program; it is not evidence for this release.
+        release_match = re.match(
+            r"(\d{4})-(\d{2})-(\d{2})", Path(release_dir).name)
+        release_floor = EARLIEST_PLAUSIBLE_SCAN
+        if release_match:
+            try:
+                release_day = datetime(
+                    *(int(g) for g in release_match.groups()),
+                    tzinfo=timezone.utc)
+                release_floor = max(
+                    release_floor, release_day - timedelta(
+                        days=MAX_SCAN_AGE_DAYS))
+            except ValueError:
+                pass
+        if moment < release_floor:
+            anomalies.append(
+                "security scan manifest scanned_at is implausibly "
+                f"old: {scanned_at!r}; a scan more than "
+                f"{MAX_SCAN_AGE_DAYS} days before the release date "
+                "(or predating the program era) does not describe "
+                "the released tree")
     expected_release = Path(release_dir).name
     manifest_release = manifest.get("release")
     if manifest_release != expected_release:
@@ -267,6 +397,19 @@ def _scan_coverage(release_dir, anomalies):
                     f"security scan manifest commit_shas[{repo!r}] "
                     "is the all-zero null SHA; scanned snapshot is "
                     "not pinned to a real commit")
+    # H4201/H4208: invented SHAs/repos are indistinguishable from
+    # real ones offline; without a declared external anchor binding
+    # this claim, the manifest is self-attested and never PASSes.
+    anchor_problems = validate_external_anchor(
+        manifest.get("external_anchor"),
+        manifest_anchor_digest(manifest),
+        forbidden_references=[
+            sha for sha in commit_shas.values()
+            if isinstance(sha, str)])
+    for problem in anchor_problems:
+        anomalies.append(f"security scan manifest {problem}")
+    anchor_status = (ANCHOR_STATUS_OK if not anchor_problems
+                     else ANCHOR_STATUS_MISSING)
     scanned = parse_count(manifest.get("files_scanned",
                                        manifest.get(
                                            "files_scanned_by_builtin_scanner")))
@@ -309,16 +452,29 @@ def _scan_coverage(release_dir, anomalies):
                     f"does not sum to files_scanned={scanned}: "
                     f"{by_repo!r}")
     file_list = manifest.get("files", manifest.get("file_list"))
+    normalised_file_list = []
     if file_list is not None:
         if not isinstance(file_list, list) or not all(
                 isinstance(x, str) for x in file_list):
             anomalies.append(
                 "security scan manifest file list is not a list of paths")
             file_list = []
-        if len(set(file_list)) != len(file_list):
-            anomalies.append(
-                "security scan manifest file list has duplicates")
+        # H4204: "./x" and "x" are one file, not two scanned files;
+        # duplicates are judged after path normalisation.
+        normalised = normalised_file_list
         for entry in file_list:
+            cleaned = entry.replace("\\", "/").strip()
+            while cleaned.startswith("./"):
+                cleaned = cleaned[2:]
+            cleaned = re.sub(r"/+", "/", cleaned).rstrip("/")
+            normalised.append(cleaned)
+        if len(set(normalised)) != len(normalised):
+            dupes = sorted({x for x in normalised
+                            if normalised.count(x) > 1})
+            anomalies.append(
+                "security scan manifest file list has duplicates "
+                "after path normalisation: " + ", ".join(dupes))
+        for entry in normalised:
             rel = Path(entry)
             if rel.is_absolute() or ".." in rel.parts:
                 anomalies.append(
@@ -328,6 +484,16 @@ def _scan_coverage(release_dir, anomalies):
                 anomalies.append(
                     f"security scan manifest lists file not on disk: "
                     f"{entry!r}; fabricated manifest entry")
+            elif (Path(release_dir) / rel).is_symlink() and \
+                    Path(release_dir).resolve() not in \
+                    (Path(release_dir) / rel).resolve().parents:
+                # H3203: content outside the release, counted as
+                # scanned release content via a symlink.
+                anomalies.append(
+                    "security scan manifest file list entry is a "
+                    "symlink resolving outside the release tree: "
+                    f"{entry!r}; outside content is not scanned "
+                    "release evidence")
         if scanned is not None and len(file_list) != scanned:
             anomalies.append(
                 f"security scan manifest file list has "
@@ -345,6 +511,74 @@ def _scan_coverage(release_dir, anomalies):
     admissions, declared_excluded = _check_exclusions(
         exclusions, scanned, in_scope, anomalies,
         declared_total=declared_total)
+    # H3207: plausibility cap on every declared universe.
+    for label, value in (("files_scanned", scanned),
+                         ("files_in_scope", in_scope),
+                         ("total_files", declared_total),
+                         ("exclusions declared count",
+                          declared_excluded or None)):
+        if value is not None and value > MAX_PLAUSIBLE_FILES:
+            anomalies.append(
+                f"security scan manifest {label}={value} exceeds "
+                f"the plausible scan universe "
+                f"({MAX_PLAUSIBLE_FILES} files); fabricated "
+                "arithmetic is not scan evidence")
+    if isinstance(by_repo, dict):
+        for repo, value in sorted(by_repo.items()):
+            count = parse_count(value)
+            if count is not None and count > MAX_PLAUSIBLE_FILES:
+                anomalies.append(
+                    "security scan manifest files_scanned_by_repo"
+                    f"[{repo!r}]={count} exceeds the plausible "
+                    "scan universe; fabricated arithmetic is not "
+                    "scan evidence")
+    # H3202/H3208: scope wording must match the coverage claim.
+    if isinstance(scope, str) and scope.strip():
+        if _NARROW_SCOPE_RE.search(scope) and (
+                (in_scope or 0) > 1 or (scanned or 0) > 1):
+            anomalies.append(
+                f"security scan manifest scope declares a narrow "
+                f"scan ({scope!r}) but claims files_scanned="
+                f"{scanned}/files_in_scope={in_scope}; narrow "
+                "scope with full-coverage numbers is contradictory")
+        if _FULL_SCOPE_RE.search(scope) and scanned is not None \
+                and scanned < dataset_recomputed:
+            anomalies.append(
+                f"security scan manifest scope claims the whole "
+                f"tree ({scope!r}) but files_scanned={scanned} is "
+                f"below the {dataset_recomputed} files in the "
+                "release dataset tree itself; full-scope claim "
+                "contradicted by its own total")
+        if _FULL_SCOPE_RE.search(scope) and isinstance(
+                file_list, list) and file_list and \
+                len(set(normalised_file_list)) < dataset_recomputed:
+            anomalies.append(
+                f"security scan manifest scope claims the whole "
+                f"release ({scope!r}) but its file list names "
+                f"{len(set(normalised_file_list))} of "
+                f"{dataset_recomputed} dataset "
+                "files; full-scope claim contradicted by its own "
+                "file list")
+    # H3209: scanning beyond the dataset tree needs the dataset
+    # anchor declared; per-repo numbers alone are unbounded.
+    if scanned is not None and scanned > dataset_recomputed and \
+            declared_dataset is None:
+        anomalies.append(
+            f"security scan manifest files_scanned={scanned} "
+            f"exceeds the {dataset_recomputed} files in the "
+            "release dataset tree with no dataset_file_count "
+            "declared; the scanned total is not bounded by any "
+            "evidence on disk")
+    # H3210: with several pinned repos, a file list cannot
+    # attribute coverage per repo; an extra pinned repo with no
+    # per-repo evidence is unverifiable.
+    if len(commit_shas) > 1 and not (
+            isinstance(by_repo, dict) and by_repo):
+        anomalies.append(
+            "security scan manifest commit_shas pins "
+            f"{len(commit_shas)} repos {sorted(commit_shas)} but "
+            "files_scanned_by_repo is absent; per-repo coverage "
+            "for every pinned repo is unverifiable")
     # H205: numbers without supporting evidence are self-attested.
     supporting = []
     if isinstance(file_list, list) and file_list:
@@ -399,6 +633,7 @@ def _scan_coverage(release_dir, anomalies):
         "supporting_evidence": supporting,
         "exclusions_in_scope_admissions": admissions,
         "exclusions_declared_count_total": declared_excluded,
+        "external_anchor_status": anchor_status,
     }
 
 
@@ -437,7 +672,16 @@ def audit_security(release_dir):
 
         status_raw = field(record, "status", "state", default="")
         status = str(status_raw).strip().lower()
-        if status in OPEN:
+        if status in WONTFIX and severity in ("critical", "high"):
+            # H4209: wontfix does not close a critical/high finding.
+            by_status["open"] += 1
+            open_count += 1
+            open_critical_high += 1
+            anomalies.append(
+                f"finding {finding_id} is wontfix (severity: "
+                f"{severity}); wontfix is not closure for "
+                "critical/high findings")
+        elif status in OPEN:
             by_status["open"] += 1
             open_count += 1
             if severity in ("critical", "high"):

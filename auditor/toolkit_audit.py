@@ -24,6 +24,12 @@ row is not evidence. A toolkit whose cases are all SKIPPED has no
 executed evidence and FAILs (PARTIAL per toolkit, never overall
 PASS); a skipped majority (``skipped > executed``) is likewise
 PARTIAL/FAIL, so low completion cannot PASS on a minority of passes.
+Blind holdout BLIND-HOLDOUT-003 (H3603): duplicate per-case rows
+(same toolkit + same case identity, or an exactly repeated row with
+no case identity) are anomalies -- copying one PASS row ten times
+must not inflate ``passed``. Re-runs belong in separate releases or
+under distinct case ids, not as silent duplicates in one dataset.
+
 A NOT_RUN row for an unknown toolkit is still counted in
 ``per_case.not_run`` -- unknown ownership must not hide it. Duplicate
 JSON keys in test results are rejected by the shared strict loader.
@@ -31,13 +37,16 @@ JSON keys in test results are rejected by the shared strict loader.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from pathlib import Path
 
 try:
-    from ._common import field, load_domain, parse_count, rate, result
+    from ._common import (case_variant_groups, field, load_domain,
+                          parse_count, rate, result)
 except ImportError:  # pragma: no cover
-    from _common import field, load_domain, parse_count, rate, result
+    from _common import (case_variant_groups, field, load_domain,
+                         parse_count, rate, result)
 
 PASSED = {"pass", "passed", "ok", "success", "succeeded", "green"}
 FAILED = {"fail", "failed", "error", "failure", "red"}
@@ -81,9 +90,18 @@ def audit_toolkits(release_dir):
     duplicate_ids = sorted(i for i, c in Counter(toolkit_ids).items() if c > 1)
     for toolkit_id in duplicate_ids:
         anomalies.append(f"duplicate toolkit id: {toolkit_id}")
+    # H4605: TK1/tk1 are one identity to case-insensitive readers.
+    case_variant_ids = case_variant_groups(toolkit_ids)
+    for variants in case_variant_ids:
+        anomalies.append(
+            "case-variant duplicate toolkit id: "
+            + ", ".join(variants)
+            + "; ids differing only by case are ambiguous evidence")
     known_ids = set(toolkit_ids)
 
     passed = failed = skipped = not_run = unknown = 0
+    seen_case_keys = Counter()
+    duplicate_case_rows = 0
     aggregate_not_run = 0
     per_toolkit = {}
     aggregate_sources = []
@@ -157,6 +175,24 @@ def audit_toolkits(release_dir):
                     f"toolkit: {toolkit_id!r}")
             continue
         toolkit_id = str(toolkit_id)
+        # H3603: one case identity, one row. Case identity comes
+        # from an explicit case id/label; rows without one are
+        # identified by their exact content.
+        case_identity = field(test, "test_case_id", "case_id",
+                              "test", "test_name", "case")
+        if case_identity is not None:
+            case_key = (toolkit_id, str(case_identity))
+        else:
+            case_key = (toolkit_id, json.dumps(
+                test, sort_keys=True, default=str))
+        seen_case_keys[case_key] += 1
+        if seen_case_keys[case_key] > 1:
+            duplicate_case_rows += 1
+            anomalies.append(
+                f"duplicate test result row for toolkit "
+                f"{toolkit_id} case {label!r} (occurrence "
+                f"#{seen_case_keys[case_key]}); duplicated rows "
+                "must not inflate passed/total counts")
         bucket = per_toolkit.setdefault(toolkit_id, _bucket())
         if normalised in PASSED:
             passed += 1
@@ -256,7 +292,8 @@ def audit_toolkits(release_dir):
         "toolkits_with_per_case_evidence": (
             len(known_ids) - len(without_evidence)),
         "toolkits_without_per_case_evidence": without_evidence,
-        "duplicate_id_count": len(duplicate_ids),
+        "duplicate_id_count": len(duplicate_ids) + len(case_variant_ids),
+        "duplicate_case_row_count": duplicate_case_rows,
         "per_toolkit": dict(sorted(per_toolkit.items())),
     }
     passed_audit = not missing and not anomalies and bool(toolkits)

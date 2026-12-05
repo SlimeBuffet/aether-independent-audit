@@ -7,9 +7,9 @@ Usage:
         --strict --write-report
 
 Reads ``datasets/releases/<release>/{graph,skills,toolkits,missions,
-security}`` plus ``provenance/SHA256SUMS`` (inside the release
-directory, or at the repository root). Missing evidence is reported
-as FAIL with a missing-evidence count; it never crashes the run.
+security}`` plus ``provenance/SHA256SUMS`` inside the release
+directory. Missing evidence is reported as FAIL with a
+missing-evidence count; it never crashes the run.
 
 PASS means the defined checks succeeded on the released records. It
 is not a claim that the underlying work, scores, or conclusions are
@@ -24,6 +24,27 @@ absolute paths, ``..`` traversal, and symlinks resolving outside
 the release tree are anomalies, never hashed as evidence. Entry
 paths are release-relative, optionally prefixed with
 ``datasets/releases/<release>/``.
+
+Blind holdout BLIND-HOLDOUT-003 (H3609): the release directory
+itself must not be a symlink. Auditing through a symlinked release
+means the PASS describes data outside ``datasets/releases/`` --
+outside the provenance tree the hashes claim to cover -- so it is
+rejected outright, every section FAIL.
+
+Blind holdout BLIND-HOLDOUT-004 (H4210/H4601/H4607/H4608/H4610):
+``SHA256SUMS`` must live inside the release (a sums file at the
+repository root is not this release's provenance) and must not be a
+symlink resolving outside the release. Hash verification alone is
+self-attested -- whoever edits the dataset can regenerate the sums
+-- so evidence integrity never PASSes in full without
+``provenance/anchor.json`` declaring an external anchor (type +
+reference) and binding the SHA256SUMS digest; the anchor file is
+excluded from sums coverage because a file cannot be covered by the
+sums it anchors, and metrics label that external publication itself
+is not verifiable offline. ``--strict`` implies ``--verify-hashes``:
+a strict run must not PASS over a tampered dataset merely because
+hash verification was not separately requested. ``--write-report``
+refuses to write through a ``reports/`` symlink escaping the root.
 """
 
 from __future__ import annotations
@@ -37,12 +58,17 @@ from pathlib import Path
 
 if __package__ in (None, ""):  # run as a script: python auditor/run_all.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    from auditor._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
+                                 strict_json_loads,
+                                 validate_external_anchor)
     from auditor.graph_audit import audit_graph
     from auditor.mission_audit import audit_missions
     from auditor.security_audit import audit_security
     from auditor.skill_audit import audit_skills
     from auditor.toolkit_audit import audit_toolkits
 else:  # run as a module: python -m auditor.run_all
+    from ._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
+                          strict_json_loads, validate_external_anchor)
     from .graph_audit import audit_graph
     from .mission_audit import audit_missions
     from .security_audit import audit_security
@@ -53,17 +79,18 @@ RELEASE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 HASH_LINE = re.compile(r"^([0-9a-fA-F]{64})[ \t]+\*?(.+?)\s*$")
 
 
-def find_sha256sums(release_dir, root):
-    """Locate provenance/SHA256SUMS for a release, or return None."""
-    candidates = (
-        Path(release_dir) / "provenance" / "SHA256SUMS",
-        Path(release_dir) / "SHA256SUMS",
-        Path(root) / "provenance" / "SHA256SUMS",
-        Path(root) / "datasets" / "releases" / Path(release_dir).name
-        / "provenance" / "SHA256SUMS",
-    )
-    for candidate in candidates:
-        if candidate.is_file():
+def find_sha256sums(release_dir, root=None):
+    """Locate provenance/SHA256SUMS inside the release, or None.
+
+    H4210: a SHA256SUMS at the repository root (or anywhere outside
+    the release) is not this release's provenance, however correct
+    its hashes; only ``<release>/provenance/SHA256SUMS`` and
+    ``<release>/SHA256SUMS`` count. *root* is accepted for call-site
+    compatibility and deliberately not searched.
+    """
+    for candidate in (Path(release_dir) / "provenance" / "SHA256SUMS",
+                      Path(release_dir) / "SHA256SUMS"):
+        if candidate.is_file() or candidate.is_symlink():
             return candidate
     return None
 
@@ -117,12 +144,21 @@ def verify_hashes(release_dir, root):
             "anomaly_count": 0,
         }
     missing, anomalies = [], []
+    # H4608: provenance that is a symlink out of the release is
+    # outside content wearing release clothing.
+    release_resolved = release_dir.resolve()
+    if sums_file.is_symlink() and \
+            release_resolved not in sums_file.resolve().parents:
+        anomalies.append(
+            f"SHA256SUMS is a symlink resolving outside the release "
+            f"tree: {sums_file} -> {sums_file.resolve()}; outside "
+            "provenance is not evidence for this release")
     entries = verified = mismatched = missing_files = malformed = 0
     traversal = 0
     covered = []
     try:
         lines = sums_file.read_text(encoding="utf-8-sig").splitlines()
-    except OSError as exc:
+    except (OSError, UnicodeDecodeError) as exc:
         lines = []
         anomalies.append(f"unreadable {sums_file}: {exc}")
     for line_no, line in enumerate(lines, start=1):
@@ -173,17 +209,81 @@ def verify_hashes(release_dir, root):
     dataset_files = []
     if release_dir.is_dir():
         sums_resolved = sums_file.resolve()
+        # provenance/anchor.json anchors the sums file, so it cannot
+        # itself be covered by those sums (H4610 design); it is the
+        # one documented coverage exclusion besides SHA256SUMS.
+        anchor_resolved = (release_dir / "provenance"
+                           / "anchor.json").resolve()
         dataset_files = sorted(
             f.relative_to(release_dir).as_posix()
             for f in release_dir.rglob("*")
-            if f.is_file() and f.resolve() != sums_resolved)
+            if f.is_file() and f.resolve() != sums_resolved
+            and f.resolve() != anchor_resolved)
     uncovered = [rel for rel in dataset_files if rel not in covered]
     if uncovered:
         anomalies.append(
             f"SHA256SUMS covers {len(dataset_files) - len(uncovered)}/"
             f"{len(dataset_files)} release dataset files; uncovered: "
             + ", ".join(uncovered))
+    # H4610: regenerated sums over a tampered dataset verify
+    # perfectly; without an external anchor binding the sums digest,
+    # provenance is self-attested and never PASSes in full.
+    anchor_status = ANCHOR_STATUS_MISSING
+    anchor_path = release_dir / "provenance" / "anchor.json"
+    if not anchor_path.is_file():
+        anomalies.append(
+            "provenance anchor missing: provenance/anchor.json with "
+            "an external_anchor binding the SHA256SUMS digest is "
+            "required; self-attested provenance must not PASS as "
+            "if externally verified")
+    elif anchor_path.is_symlink() and \
+            release_resolved not in anchor_path.resolve().parents:
+        anomalies.append(
+            "provenance/anchor.json is a symlink resolving outside "
+            f"the release tree: {anchor_path} -> "
+            f"{anchor_path.resolve()}")
+    else:
+        try:
+            anchor_doc = strict_json_loads(
+                anchor_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError) as exc:
+            anchor_doc = None
+            anomalies.append(
+                f"provenance/anchor.json unreadable: {exc}")
+        if isinstance(anchor_doc, dict):
+            if anchor_doc.get("release") != release_dir.name:
+                anomalies.append(
+                    "provenance/anchor.json release="
+                    f"{anchor_doc.get('release')!r} != audited "
+                    f"release {release_dir.name!r}; stale anchor")
+            try:
+                sums_digest = hashlib.sha256(
+                    sums_file.read_bytes()).hexdigest()
+            except OSError:
+                sums_digest = None
+            if anchor_doc.get("sha256sums_sha256") != sums_digest:
+                anomalies.append(
+                    "provenance/anchor.json sha256sums_sha256 does "
+                    "not match the SHA256SUMS on disk; the anchor "
+                    "does not bind this provenance (dataset/sums "
+                    "changed after anchoring, or anchor fabricated)")
+            anchor = dict(anchor_doc.get("external_anchor") or {})
+            # The digest binding for evidence is sha256sums_sha256
+            # above; shape-check type/reference via the shared rule.
+            problems = validate_external_anchor(
+                anchor, expected_digest=None)
+            for problem in problems:
+                anomalies.append(f"provenance anchor {problem}")
+            if not problems and \
+                    anchor_doc.get("release") == release_dir.name and \
+                    anchor_doc.get("sha256sums_sha256") == sums_digest:
+                anchor_status = ANCHOR_STATUS_OK
+        elif anchor_doc is not None:
+            anomalies.append(
+                "provenance/anchor.json is not a JSON object: "
+                f"{anchor_doc!r}")
     metrics = {
+        "external_anchor_status": anchor_status,
         "entries": entries,
         "verified": verified,
         "mismatched": mismatched,
@@ -210,6 +310,27 @@ def run_audit(release, root, verify=True):
     """Audit one release under *root*; return the full report dict."""
     root = Path(root)
     release_dir = root / "datasets" / "releases" / release
+    if release_dir.is_symlink():
+        # H3609: never audit through a symlinked release directory.
+        message = (
+            f"release directory {release_dir} is a symlink to "
+            f"{release_dir.resolve()}; auditing data outside "
+            "datasets/releases/ is not evidence for this release")
+        sections = {
+            name: {"status": "FAIL", "metrics": {}, "missing": [],
+                   "anomalies": [message], "missing_count": 0,
+                   "anomaly_count": 1}
+            for name in ("graph", "skills", "toolkits", "missions",
+                         "security", "evidence_integrity")
+        }
+        return {
+            "release": release,
+            "release_dir": str(release_dir),
+            "sections": sections,
+            "missing_evidence": 0,
+            "unresolved_anomalies": len(sections),
+            "overall_status": "FAIL",
+        }
     sections = {
         "graph": audit_graph(release_dir),
         "skills": audit_skills(release_dir),
@@ -262,9 +383,30 @@ def format_summary(report):
 
 
 def write_report(report, root):
-    """Write reports/<release>/metrics.json under *root*."""
-    path = Path(root) / "reports" / report["release"] / "metrics.json"
+    """Write reports/<release>/metrics.json under *root*.
+
+    H4607: refuse to write through a symlinked ``reports/`` (or
+    release subdirectory, or metrics.json itself) resolving outside
+    *root*; raises ValueError instead of writing outside the tree
+    the operator pointed at.
+    """
+    root = Path(root)
+    path = root / "reports" / report["release"] / "metrics.json"
+    root_resolved = root.resolve()
+    for component in (root / "reports", path.parent, path):
+        if component.is_symlink():
+            resolved = component.resolve()
+            if resolved != root_resolved and \
+                    root_resolved not in resolved.parents:
+                raise ValueError(
+                    f"refusing to write report through symlink "
+                    f"{component} -> {resolved}, outside root "
+                    f"{root_resolved}")
     path.parent.mkdir(parents=True, exist_ok=True)
+    if root_resolved not in path.parent.resolve().parents and \
+            path.parent.resolve() != root_resolved:
+        raise ValueError(
+            f"refusing to write report outside root: {path}")
     payload = {
         "release": report["release"],
         "overall_status": report["overall_status"],
@@ -295,7 +437,8 @@ def main(argv=None):
                         help="verify provenance/SHA256SUMS entries")
     parser.add_argument("--strict", action="store_true",
                         help="exit non-zero on FAIL, missing evidence, "
-                             "or unresolved anomalies")
+                             "or unresolved anomalies; implies "
+                             "--verify-hashes")
     parser.add_argument("--write-report", action="store_true",
                         help="write reports/<release>/metrics.json")
     parser.add_argument("--verbose", action="store_true",
@@ -305,8 +448,11 @@ def main(argv=None):
     if not RELEASE_PATTERN.match(args.release) or ".." in args.release:
         parser.error(f"invalid release identifier: {args.release!r}")
 
+    # H4601: --strict implies --verify-hashes. A strict run that
+    # PASSes over a tampered dataset because hash verification was
+    # not separately requested is a false PASS.
     report = run_audit(args.release, Path(args.root),
-                       verify=args.verify_hashes)
+                       verify=args.verify_hashes or args.strict)
     print(format_summary(report))
     if args.verbose:
         for name, section in report["sections"].items():
@@ -315,7 +461,11 @@ def main(argv=None):
             for item in section["anomalies"]:
                 print(f"anomaly[{name}]: {item}")
     if args.write_report:
-        path = write_report(report, Path(args.root))
+        try:
+            path = write_report(report, Path(args.root))
+        except (ValueError, OSError) as exc:
+            print(f"Metrics report refused: {exc}", file=sys.stderr)
+            return 1
         print(f"Metrics report: {path}", file=sys.stderr)
     if args.strict and (report["overall_status"] != "PASS"
                         or report["missing_evidence"]

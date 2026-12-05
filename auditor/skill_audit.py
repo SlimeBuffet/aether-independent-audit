@@ -40,6 +40,20 @@ Deduplication rules (latest independent event per skill):
   ``n_invalid_timestamp``) are over independent events with a valid
   score, i.e. the deduplication population.
 
+Blind holdout BLIND-HOLDOUT-004 (H4602/H4606): a ``sequence`` of
+``"1e400"`` parses to float infinity; converting it to int crashed
+the audit with OverflowError. A present-but-non-finite/non-integral
+sequence is now a clean anomaly (FAIL), never a crash and never a
+silent tie-break value. Event ids differing only by case
+(``EV1``/``ev1``) are duplicate identities, like graph node ids.
+
+Blind holdout BLIND-HOLDOUT-003 (H3601/H3602): an ``evaluated_at``
+in the future (beyond one day of clock skew, mirroring the security
+manifest rule) is an anomaly and never wins deduplication -- a
+re-grade dated 2999 has not happened. A repeated non-empty
+``event_id`` is an anomaly: two events claiming one identity with
+(possibly) different scores make the record set ambiguous.
+
 A skill-audit ``PASS`` is a statement about the structural validity
 of the released dataset only (records present and readable, ids
 present, scores within 0-100, recognised ``event_kind``, valid
@@ -50,15 +64,18 @@ failure.
 
 from __future__ import annotations
 
+import math
 import statistics
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
-    from ._common import field, load_domain, parse_number, result
+    from ._common import (case_variant_groups, field, load_domain,
+                          parse_number, result)
 except ImportError:  # pragma: no cover
-    from _common import field, load_domain, parse_number, result
+    from _common import (case_variant_groups, field, load_domain,
+                         parse_number, result)
 
 # Fixed reporting buckets over the 0-100 score scale.
 BUCKETS = ((0, 50), (50, 70), (70, 80), (80, 90), (90, 100))
@@ -160,7 +177,10 @@ def _parse_sequence(value):
     if isinstance(value, int):
         return value if value >= 0 else None
     number = parse_number(value)
-    if number is None or number < 0 or number != int(number):
+    # H4602: "1e400" -> inf; int(inf) raises OverflowError. Reject
+    # non-finite values before any int conversion.
+    if number is None or not math.isfinite(number) or number < 0 \
+            or number != int(number):
         return None
     return int(number)
 
@@ -209,6 +229,7 @@ def audit_skills(release_dir):
     invalid_timestamp_events = []
     kinds = Counter()
     unknown_kind = 0
+    event_ids = []
     # Deduplication-population counters (independent, valid score).
     n_with_evaluated_at = 0
     n_unknown_evaluated_at = 0
@@ -221,6 +242,8 @@ def audit_skills(release_dir):
             ids.append(str(skill_id))
         event_id_raw = field(record, "event_id")
         event_id = str(event_id_raw) if event_id_raw is not None else ""
+        if event_id:
+            event_ids.append(event_id)
         # Timestamp validity is structural: check it for every record,
         # whatever its score or independence class. Keys are matched
         # case-insensitively like other fields, but an explicitly
@@ -243,6 +266,30 @@ def audit_skills(release_dir):
                 f"{event_id or index!r} evaluated_at "
                 f"{evaluated_raw!r} is not a valid ISO 8601 "
                 "date/time string; event excluded from deduplication")
+        if timestamp_status == "valid" and moment > \
+                datetime.now(timezone.utc) + timedelta(days=1):
+            # H3601: future re-grade; excluded from deduplication
+            # exactly like an invalid timestamp.
+            timestamp_status = "future"
+            invalid_timestamp_events.append({
+                "event_id": event_id or None,
+                "skill_id": str(skill_id) if skill_id is not None else None,
+                "evaluated_at": str(evaluated_raw),
+                "error": "future_timestamp",
+            })
+            anomalies.append(
+                f"future_timestamp: skill {skill_id!r} event "
+                f"{event_id or index!r} evaluated_at "
+                f"{evaluated_raw!r} is in the future; a re-grade "
+                "that has not happened cannot win deduplication")
+        sequence_raw = field(record, "sequence")
+        if sequence_raw is not None and \
+                _parse_sequence(sequence_raw) is None:
+            anomalies.append(
+                f"skill {skill_id!r} event {event_id or index!r} "
+                f"sequence {sequence_raw!r} is not a finite "
+                "non-negative integer; malformed deduplication "
+                "evidence")
         raw_score = field(record, "score", "value", "rating")
         score = parse_number(raw_score)
         if score is None:
@@ -265,11 +312,11 @@ def audit_skills(release_dir):
                 n_with_evaluated_at += 1
             elif timestamp_status == "unknown":
                 n_unknown_evaluated_at += 1
-            else:
+            else:  # invalid or future: never deduplication-eligible
                 n_invalid_timestamp += 1
             if skill_id is not None:
                 independent_skills.add(str(skill_id))
-                if timestamp_status != "invalid":
+                if timestamp_status not in ("invalid", "future"):
                     independent_candidates.setdefault(
                         str(skill_id), []).append({
                             "score": score,
@@ -288,6 +335,20 @@ def audit_skills(release_dir):
             unknown_kind += 1
             unknown_kind_scores.append(score)
 
+    duplicate_event_ids = sorted(
+        i for i, c in Counter(event_ids).items() if c > 1)
+    for dup_id in duplicate_event_ids:
+        anomalies.append(
+            f"duplicate event_id: {dup_id!r} appears "
+            f"{event_ids.count(dup_id)} times; one event identity "
+            "with multiple records is ambiguous evidence")
+    # H4606: EV1/ev1 are one identity to case-insensitive readers.
+    case_variant_event_ids = case_variant_groups(event_ids)
+    for variants in case_variant_event_ids:
+        anomalies.append(
+            "case-variant duplicate event_id: "
+            + ", ".join(repr(v) for v in variants)
+            + "; ids differing only by case are ambiguous evidence")
     if unknown_kind:
         anomalies.append(
             f"{unknown_kind} skill score events have no recognised "
@@ -347,7 +408,9 @@ def audit_skills(release_dir):
             "warning": ("mixes independent and non-independent events; "
                         "not an independent-competence statistic"),
         },
-        "duplicate_id_count": 0,
+        "duplicate_id_count": (len(duplicate_event_ids)
+                               + len(case_variant_event_ids)),
+        "duplicate_event_ids": duplicate_event_ids,
         "invalid_score_count": len(records) - len(scores),
     }
     passed = not missing and not anomalies and bool(records)

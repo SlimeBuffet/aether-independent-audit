@@ -16,11 +16,11 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from ._common import (field, load_domain, parse_bool, parse_count,
-                          rate, result)
+    from ._common import (case_variant_groups, field, load_domain,
+                          parse_bool, parse_count, rate, result)
 except ImportError:  # pragma: no cover
-    from _common import (field, load_domain, parse_bool, parse_count,
-                         rate, result)
+    from _common import (case_variant_groups, field, load_domain,
+                         parse_bool, parse_count, rate, result)
 
 COMPLETED = {"completed", "complete", "done", "finished", "succeeded",
              "success"}
@@ -150,6 +150,13 @@ def audit_missions(release_dir):
     duplicate_ids = sorted(i for i, c in Counter(ids).items() if c > 1)
     for mission_id in duplicate_ids:
         anomalies.append(f"duplicate mission id: {mission_id}")
+    # H4604: M1/m1 are one identity to case-insensitive readers.
+    case_variant_ids = case_variant_groups(ids)
+    for variants in case_variant_ids:
+        anomalies.append(
+            "case-variant duplicate mission id: "
+            + ", ".join(variants)
+            + "; ids differing only by case are ambiguous evidence")
 
     started = len(records)  # denominator for every rate below
     metrics = {
@@ -176,7 +183,7 @@ def audit_missions(release_dir):
         "retry_rate": rate(missions_with_retry, started) if unknown_retry < started else None,
         "mean_retries_per_mission": (
             rate(retry_total, started) if unknown_retry < started else None),
-        "duplicate_id_count": len(duplicate_ids),
+        "duplicate_id_count": len(duplicate_ids) + len(case_variant_ids),
         "unknown_autonomous_count": unknown_autonomous,
         "unknown_intervention_count": unknown_intervention,
         "unknown_retry_count": unknown_retry,

@@ -1,5 +1,13 @@
 """Graph integrity audit: counts, orphans, duplicates, invalid
-references, and self-loops, recomputed from the released records."""
+references, and self-loops, recomputed from the released records.
+
+Blind holdout BLIND-HOLDOUT-003 (H3610): node ids that differ only
+by case (``NodeA``/``nodea``) are anomalies -- every case-insensitive
+consumer (including this auditor's field lookup) conflates them, and
+edges between such variants are duplicates/self-loops under
+case-folding. Reciprocal directed edges between genuinely distinct
+nodes (A->B and B->A, same relation) remain legitimate: the r6 graph
+contains hundreds, so direction alone is not duplication."""
 
 from __future__ import annotations
 
@@ -35,6 +43,12 @@ def audit_graph(release_dir):
         if node_id is None:
             anomalies.append(f"graph node #{index} has no id")
             continue
+        if any(ord(ch) < 32 or ord(ch) == 127
+               for ch in str(node_id)):
+            anomalies.append(
+                f"graph node id contains control character(s): "
+                f"{str(node_id)!r}; newline/heading injection in an "
+                "id is not auditable evidence")
         node_ids.append(str(node_id))
         node_type = field(node, "node_type", "type", "kind", "category", default="unknown")
         node_types[str(node_type)] += 1
@@ -43,6 +57,18 @@ def audit_graph(release_dir):
     duplicate_node_ids = sorted(i for i, c in id_counts.items() if c > 1)
     for node_id in duplicate_node_ids:
         anomalies.append(f"duplicate graph node id: {node_id}")
+    # H3610: case-variant ids are one node to any case-insensitive
+    # reader and two nodes here; that ambiguity is an anomaly.
+    folded_ids = {}
+    for node_id in node_ids:
+        folded_ids.setdefault(node_id.lower(), set()).add(node_id)
+    case_variant_ids = sorted(
+        variants for variants in folded_ids.values() if len(variants) > 1)
+    for variants in case_variant_ids:
+        anomalies.append(
+            "case-variant graph node ids: "
+            + ", ".join(sorted(variants))
+            + "; ids differing only by case are ambiguous")
     known_ids = set(node_ids)
 
     edge_keys = []
@@ -80,6 +106,23 @@ def audit_graph(release_dir):
     for source, target, relation in duplicate_edges:
         anomalies.append(
             f"duplicate graph edge: {source} -[{relation}]-> {target}")
+    # H3610: edges that only look distinct because of node-id case
+    # (NodeA->nodea vs nodea->NodeA) are the same folded edge.
+    folded_edge_keys = [
+        (src.lower(), dst.lower(), rel.lower())
+        for src, dst, rel in edge_keys]
+    folded_counts = Counter(folded_edge_keys)
+    exact_folded = Counter()
+    for (src, dst, rel), count in edge_counts.items():
+        if count > 1:
+            exact_folded[(src.lower(), dst.lower(), rel.lower())] += count
+    for folded_key, count in sorted(folded_counts.items()):
+        if count > 1 and exact_folded.get(folded_key, 0) < count:
+            anomalies.append(
+                "case-variant duplicate graph edge (same edge under "
+                f"case-folding): {folded_key[0]} "
+                f"-[{folded_key[2]}]-> {folded_key[1]} "
+                f"appears {count} times")
 
     orphan_ids = sorted(known_ids - connected) if not missing else []
     for node_id in orphan_ids:
@@ -93,6 +136,7 @@ def audit_graph(release_dir):
         "orphan_rate": rate(len(orphan_ids), len(known_ids)),
         "duplicate_node_id_count": len(duplicate_node_ids),
         "duplicate_edge_count": len(duplicate_edges),
+        "case_variant_node_id_count": len(case_variant_ids),
         "invalid_edge_count": invalid_edges,
         "self_loop_count": self_loops,
         "node_types": dict(sorted(node_types.items())),
