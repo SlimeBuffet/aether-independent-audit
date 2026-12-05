@@ -1,0 +1,7 @@
+{
+  "release": "2026-12-06-r6",
+  "generated_at": "2026-12-05T21:25:38.342559+00:00",
+  "files": 38,
+  "algorithm": "sha256",
+  "note": "setiap berkas r6 kecuali SHA256SUMS itu sendiri; dataset dibawa dari r5 + quality/not_run_fix.json + scan/provenance segar"
+}
