@@ -36,24 +36,33 @@ self-loops; no orphan nodes.
 
 ## Skill score audit
 
-Recomputed over valid scores: count, mean, median, minimum, maximum,
-and distribution over fixed buckets `0-49`, `50-69`, `70-79`,
-`80-89`, `90-100`.
+Recomputed over valid scores, **separately** for independent events
+(`independent_regrade`, `independent_regrade_sample`), for the latest
+independent event per skill (explicit deduplication, dataset file
+order), and for non-independent events (team-internal, self,
+provisional). Independent and non-independent events are never
+combined into a headline mean; a mixed figure is kept only under an
+explicitly mixed label. Events without a recognised `event_kind` are
+unknown-class anomalies, never assumed independent.
 
 `PASS` requires: dataset present with at least one record; ids
-present and unique; every score numeric and within 0–100.
+present; every score numeric and within 0-100; every event carries a
+recognised independence class.
 
 ## Toolkit test audit
 
-Recomputed: toolkit count; passed, failed/errored, and skipped test
-counts; overall and per-toolkit pass rate,
-`passed / (passed + failed + error)`. Skipped tests are excluded
-from the denominator and reported separately.
+Recomputed: toolkit count; per-case passed, failed/errored, and
+skipped counts; per-case pass rate `passed / (passed + failed +
+error)` (skipped excluded, reported separately). Aggregate rows
+(`granularity: aggregate`) are reported per source with their scope;
+scopes may overlap, so aggregates are **never summed** into a
+unique-test total and never create per-toolkit evidence.
 
 `PASS` requires: toolkit dataset and `test_results` present; toolkit
-ids unique; every test result names a known toolkit with a
-recognised status; every toolkit has at least one test result; no
-test failed or errored. Absent test results are missing evidence.
+ids unique; every per-case result names a known toolkit with a
+recognised status; **every toolkit has per-case evidence** (a toolkit
+without it is `UNKNOWN_NO_EVIDENCE`, an unresolved anomaly, never an
+empty bucket that passes); no per-case test failed or errored.
 
 ## Mission audit
 
@@ -63,7 +72,7 @@ Unknown outcomes stay in the denominator.
 | Metric | Formula |
 | --- | --- |
 | Completion rate | completed / started |
-| Verified success rate | verified-success missions / started |
+| Note-marked independent verification rate | missions whose note mentions independent verification with no recorded failure / started |
 | Autonomous rate | autonomous missions / started |
 | Intervention rate | missions with ≥1 intervention / started |
 | Mean interventions | total interventions / started |
@@ -72,20 +81,32 @@ Unknown outcomes stay in the denominator.
 
 `PASS` requires: dataset present with at least one record; ids
 unique; every status resolved (`completed` or `failed`); boolean and
-count fields parseable. Unknown or unrecognised statuses are
-unresolved anomalies and fail the audit, while remaining in every
-denominator.
+count fields parseable; attempt, retry, intervention, and
+acceptance-criteria fields recorded. Unknown or unrecognised
+statuses and unrecorded fields are unresolved anomalies and fail the
+audit, while remaining in every denominator.
+
+Note classification (release r2): a note recording a failed re-grade
+never counts as note-marked verification; acceptance is `true` only
+for an explicit PASS with no FAIL, `false` only for an explicit FAIL
+with no PASS, and `unknown` otherwise -- mixed PASS+FAIL evidence is
+unknown, never resolved in favour of PASS. Future missions must emit
+the event log in `schemas/missions_event.schema.json` (attempt,
+retry, human intervention, pre-registered acceptance criteria,
+evaluator outcome) instead of relying on notes.
 
 ## Security evidence
 
 Recomputed: findings count, counts by severity and by status, open
-findings, and open critical/high findings.
+findings, open critical/high findings, and scan coverage from
+`security/scan_manifest.json` (files scanned / files in scope,
+exclusions with reasons).
 
 `PASS` requires: findings dataset present (an explicit empty dataset
 is valid); ids unique; severity and status values recognised; no
-open findings. Open findings of any severity are unresolved
-anomalies; open critical/high findings are additionally highlighted
-in the metrics.
+open findings; **and complete scan coverage of the stated scope**.
+Zero findings inside a partial scan is not a PASS; a missing scan
+manifest is an unscoped PASS and fails.
 
 ## Evidence integrity
 

@@ -7,6 +7,42 @@ releases are recorded here. Dates use `YYYY-MM-DD`.
 
 - Nothing yet.
 
+## 2026-12-06-r2
+
+Correction release after external evaluation (70/100). The
+2026-12-06 snapshot is unchanged; r2 reuses the same mission set,
+graph snapshot, skill events, and toolkit inventory with corrected
+classification and reporting.
+
+- Missions: `verified_success` renamed to
+  `note_marked_independent_verification` (71/138 = 0.5145; the r1
+  figure 74/138 counted note mentions, including any failed
+  re-grade). Acceptance is `true` only for explicit PASS without
+  FAIL; PASS+FAIL notes are `unknown` (40 true / 5 false / 93
+  unknown). `attempt_id`, `retry_count`, `human_intervention`, and
+  `acceptance_criteria_ref` are explicit unknown columns; future
+  missions use `schemas/missions_event.schema.json`.
+- Skills: independent (54 events, mean 83.89) and non-independent
+  (15 events, mean 89.20) statistics separated; latest independent
+  event per skill deduped (52 skills, mean 83.83). The r1 combined
+  mean 85.04 mixed both classes and is retracted as a headline.
+- Toolkits: aggregate test rows reported per source, never summed;
+  the r1 auditor's 210/210 summed figure is retracted. All 30
+  toolkits are `UNKNOWN_NO_EVIDENCE` for per-case tests, so the
+  toolkit audit now FAILs instead of passing on aggregates.
+- Graph: auditor now reads `node_type`/`relation_type` columns
+  (previously every type reported `unknown`). 4 orphan nodes remain;
+  graph audit still FAILs.
+- Security: full secret/privacy scan of all three repositories
+  (132 files, 0 open findings; 2 closed info findings for
+  intentional private content). Scan manifest with scope and
+  exclusion reasons is required evidence; the old 14/16 coverage is
+  explained in the r2 manifest (LICENSE excluded by suffix rule;
+  second file unidentifiable from recorded evidence).
+- Auditor tests: 31 (was 20), including regression tests for failed
+  re-grade, PASS+FAIL, aggregate non-summing, type columns, and
+  partial scan coverage.
+
 ## 2026-12-06
 
 - First evidence release: `datasets/releases/2026-12-06/` with graph,

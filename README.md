@@ -5,7 +5,7 @@ value: find the evidence release it refers to, run the auditor against
 that release, and compare the recomputed metrics with the claim.
 
 ```bash
-python auditor/run_all.py --release 2026-12-06 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict
 ```
 
 A `PASS` line means the defined checks succeeded on the released
@@ -41,8 +41,17 @@ Out of scope:
 
 ## Current evidence release
 
-The current evidence release is **2026-12-06**, under
-`datasets/releases/2026-12-06/`. If that directory is absent or
+The current evidence release is **2026-12-06-r2**, under
+`datasets/releases/2026-12-06-r2/`. It is a correction release: an
+external evaluator (70/100) found that release 2026-12-06 labelled
+missions `verified_success` from note mentions alone, combined
+independent and non-independent skill re-grades into one mean, summed
+overlapping toolkit test aggregates (210/210), and reported a security
+PASS over a 14/16-file scan. r2 renames the mission metric to
+`note_marked_independent_verification`, separates skill statistics,
+reports toolkit aggregates per source with per-toolkit evidence
+explicitly unknown, and rescans all files. The r1 snapshot is
+unchanged; corrections are never edited into a released snapshot. If that directory is absent or
 incomplete in your copy, the auditor reports the missing evidence as
 `FAIL` with a count — that is the correct result for an incomplete
 copy, not an auditor error.
@@ -56,27 +65,29 @@ Requirements: Python 3.10 or newer. No third-party packages.
 python -m unittest discover -s tests -v
 
 # Audit the current evidence release, verifying file hashes
-python auditor/run_all.py --release 2026-12-06 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict
 
-# Also write the full metrics report to reports/2026-12-06/metrics.json
-python auditor/run_all.py --release 2026-12-06 --verify-hashes --strict --write-report
+# Also write the full metrics report to reports/2026-12-06-r2/metrics.json
+python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict --write-report
 
 # List every missing item and unresolved anomaly
-python auditor/run_all.py --release 2026-12-06 --verify-hashes --strict --verbose
+python auditor/run_all.py --release 2026-12-06-r2 --verify-hashes --strict --verbose
 ```
 
-Example output:
+Actual output for release 2026-12-06-r2 (honest FAILs remain:
+graph orphans, no per-case toolkit evidence, unrecorded historical
+mission fields):
 
 ```text
 AUDIT RESULTS
-Graph integrity: PASS
+Graph integrity: FAIL
 Skill score audit: PASS
-Toolkit test audit: PASS
-Mission audit: PASS
+Toolkit test audit: FAIL
+Mission audit: FAIL
 Security evidence: PASS
 Evidence integrity: PASS
 Missing evidence: 0
-Unresolved anomalies: 0
+Unresolved anomalies: 11
 ```
 
 With `--strict`, the exit code is non-zero if any line is `FAIL`,
@@ -91,10 +102,10 @@ none are copied from a summary document.
 | Area | Recomputed metrics |
 | --- | --- |
 | Graph | Node/edge counts, orphan nodes, duplicate node ids and edges, invalid references, self-loops |
-| Skills | Count, mean, median, min, max, and score distribution over fixed 0–100 buckets |
-| Toolkits | Toolkit count, test counts, and pass rate from `test_results` when present |
-| Missions | Completion, verified-success, autonomous, intervention, and retry rates, each over missions started |
-| Security | Findings count by severity and status, open findings, open critical/high findings |
+| Skills | Independent vs non-independent statistics separately; latest independent event per skill (deduped); never one combined mean |
+| Toolkits | Per-case pass rate; aggregate rows per source, never summed; toolkits without per-case evidence are `UNKNOWN_NO_EVIDENCE` |
+| Missions | Completion, note-marked independent verification, autonomous, intervention, and retry rates, each over missions started |
+| Security | Findings by severity/status, open findings, and scan coverage (files scanned / in scope, exclusions with reasons) |
 | Evidence | SHA-256 entries verified, mismatched, missing, or malformed |
 
 Mission rates always use **missions started** as the denominator.
@@ -119,6 +130,11 @@ improve a rate. Definitions and formulas are in
 | Auditor tests | `tests/` (synthetic fixtures in `tests/fixtures/`) |
 
 ## Data provenance
+
+Note: the repository-root `provenance/` directory is the r1
+(2026-12-06) manifest, kept unchanged. The current release carries
+its own manifest at
+`datasets/releases/2026-12-06-r2/provenance/SHA256SUMS`.
 
 Each release is a fixed snapshot. `provenance/SHA256SUMS` lists the
 SHA-256 hash of every released file, with paths relative to the
@@ -148,6 +164,7 @@ place. See [AUDIT_POLICY.md](AUDIT_POLICY.md).
 | Date | Release | Notes |
 | --- | --- | --- |
 | 2026-12-06 | 2026-12-06 | First evidence release and auditor version. See [CHANGELOG.md](CHANGELOG.md). |
+| 2026-12-06 | 2026-12-06-r2 | Correction release after external evaluation (70/100): metric rename, separated skill statistics, unsummed toolkit aggregates, full security rescan. |
 
 ## Security and disclosure
 
