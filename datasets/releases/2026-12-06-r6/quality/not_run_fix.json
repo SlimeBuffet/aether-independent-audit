@@ -1,0 +1,46 @@
+{
+  "release": "2026-12-06-r6",
+  "temuan_evaluator": "P0: status NOT_RUN tidak dikenal auditor; toolkit dengan kasus NOT_RUN tetap evidence_status PASS dan pass_rate 1.0 di metrics r5",
+  "perbaikan": [
+    "status NOT_RUN eksplisit (not_run/not run/not-run/notrun)",
+    "field not_run + unknown global dan per-toolkit",
+    "invariant not_run > 0 => evidence_status PARTIAL (bukan PASS); audit keseluruhan FAIL",
+    "executed_case_pass_rate dan completion_rate terpisah; pass_rate lama = executed rate",
+    "status tak dikenal dihitung unknown dan tidak pernah PASS",
+    "3 tes negatif baru di tests/test_toolkit_audit.py"
+  ],
+  "hasil_recompute_dataset_r5_r6": {
+    "per_case": {
+      "passed": 281,
+      "failed": 0,
+      "not_run": 3,
+      "total_cases": 284,
+      "executed_case_pass_rate": 1.0,
+      "completion_rate": 0.989437
+    },
+    "verdict_toolkit": {
+      "PASS": 27,
+      "PARTIAL": 3,
+      "FAIL": 0
+    },
+    "partial": {
+      "toolkit_004": {
+        "passed": 15,
+        "not_run": 1,
+        "completion_rate": 0.9375
+      },
+      "toolkit_022": {
+        "passed": 23,
+        "not_run": 1,
+        "completion_rate": 0.958333
+      },
+      "toolkit_030": {
+        "passed": 5,
+        "not_run": 1,
+        "completion_rate": 0.833333
+      }
+    }
+  },
+  "snapshot_r5": "tidak diubah; metrics r5 historis tetap menunjukkan bug lama",
+  "s1_a": "sebagian, belum tertutup: 3 NOT_RUN belum dieksekusi"
+}
