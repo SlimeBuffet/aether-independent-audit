@@ -1,0 +1,45 @@
+{
+  "release": "2026-12-06-r8",
+  "scanned_at": "2026-12-05T22:52:48.825256+00:00",
+  "commit_shas": {
+    "public-audit": "439ff2131ea5f5e169caa391308ae4ab97082d42",
+    "private-vault": "6a811f47b425b790a5c0bd3ce9996bcdbfe0d352",
+    "private-toolkit-registry": "a855822e43a6cba0d3000b9685215daeae6e3722"
+  },
+  "scope": "seluruh berkas working tree 3 repo lokal (public audit, private vault, private toolkit registry) saat scan, kecuali .git/__pycache__ dan berkas hasil r8 yang dibuat sesudahnya (tercatat di exclusions). commit_shas mempin HEAD tiap repo; kerja belum ter-commit ikut dipindai tetapi tidak ada di commit tersebut.",
+  "files_scanned": 428,
+  "files_in_scope": 428,
+  "files_scanned_by_repo": {
+    "public-audit": 402,
+    "private-vault": 11,
+    "private-toolkit-registry": 15
+  },
+  "dataset_file_count": 43,
+  "file_list_sha256": "fb145385702cf12f96139d6b26898105f03ee1903236d23c30d29ddd26f88663",
+  "findings_total": 14,
+  "findings_open": 12,
+  "findings_composition": "2 info closed + 12 temuan threat review terbuka (S1=3,S2=6,S3=3); lihat findings.csv",
+  "scanner": "pola secret generik saja pada isi berkas (utf-8-ignore); daftar deny-term privat TIDAK dibuka/dijalankan ulang dalam pekerjaan r8",
+  "generic_pattern_hits": [],
+  "external_anchor_status": "TIDAK ADA jangkar eksternal: klaim scan ini self-attested dan auditor wajib FAIL-kan Security evidence, bukan PASS",
+  "exclusions": [
+    {
+      "path": ".git/, __pycache__/",
+      "reason": "internal version control dan cache bytecode, bukan konten rilis"
+    },
+    {
+      "path": "datasets/releases/2026-12-06-r8/RELEASE_NOTES.md, datasets/releases/2026-12-06-r8/provenance/SHA256SUMS, datasets/releases/2026-12-06-r8/provenance/manifest.json, datasets/releases/2026-12-06-r8/security/sanitization_report.md, datasets/releases/2026-12-06-r8/security/scan_manifest.json, reports/2026-12-06-r8/audit_summary.md, reports/2026-12-06-r8/limitations.md, reports/2026-12-06-r8/metrics.json",
+      "reason": "berkas hasil scan/audit r8 yang dibuat sesudah scan; integritasnya dicakup provenance SHA-256"
+    },
+    {
+      "path": "_parts/ dan *.paths0 staging build (di luar 3 repo)",
+      "reason": "bukan bagian repo mana pun; tidak diterbitkan; temuan terbuka D04-005"
+    }
+  ],
+  "limitations": [
+    "Scan pola generik saja; label sah: tidak ditemukan pola pada n/m berkas.",
+    "Deny-term privat tidak dijalankan ulang (D04-002 terbuka).",
+    "Tanpa jangkar eksternal (D04-001 terbuka): Security evidence FAIL disengaja.",
+    "README/CHANGELOG/CI diperbarui ke r8 sesudah scanned_at; isi barunya belum tercakup scan ini."
+  ]
+}
