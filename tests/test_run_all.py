@@ -55,10 +55,10 @@ class RunAllTests(unittest.TestCase):
             payload = json.loads(metrics_path.read_text(encoding="utf-8"))
             self.assertEqual(payload["overall_status"], "PASS")
             self.assertEqual(
-                payload["metrics"]["missions"]["verified_success_rate"],
+                payload["metrics"]["missions"]["note_marked_independent_verification_rate"],
                 0.5)
             self.assertEqual(
-                payload["metrics"]["evidence_integrity"]["verified"], 8)
+                payload["metrics"]["evidence_integrity"]["verified"], 9)
 
     def test_missing_release_fails_without_crashing(self):
         with tempfile.TemporaryDirectory() as tmp:

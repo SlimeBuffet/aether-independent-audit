@@ -10,8 +10,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from auditor.mission_audit import audit_missions  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "synthetic-release"
-HEADER = ("id,status,verified_success,autonomous,"
-          "intervention_count,retry_count\n")
+HEADER = ("id,status,note_marked_independent_verification,autonomous,"
+          "intervention_count,retry_count,attempt_id,"
+          "acceptance_criteria_ref,acceptance_test_passed\n")
 
 
 class MissionAuditTests(unittest.TestCase):
@@ -21,7 +22,7 @@ class MissionAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(metrics["missions_started"], 4)
         self.assertEqual(metrics["completion_rate"], 0.75)
-        self.assertEqual(metrics["verified_success_rate"], 0.5)
+        self.assertEqual(metrics["note_marked_independent_verification_rate"], 0.5)
         self.assertEqual(metrics["autonomous_rate"], 0.5)
         self.assertEqual(metrics["intervention_rate"], 0.5)
         self.assertEqual(metrics["retry_rate"], 0.5)
@@ -33,17 +34,17 @@ class MissionAuditTests(unittest.TestCase):
             missions.mkdir()
             (missions / "missions.csv").write_text(
                 HEADER
-                + "synthetic-1,completed,true,true,0,0\n"
-                + "synthetic-2,completed,true,false,1,0\n"
-                + "synthetic-3,failed,false,false,0,1\n"
-                + "synthetic-4,unknown,false,false,0,0\n",
+                + "synthetic-1,completed,true,true,0,0,a1,c1,true\n"
+                + "synthetic-2,completed,true,false,1,0,a2,c2,true\n"
+                + "synthetic-3,failed,false,false,0,1,a3,c3,false\n"
+                + "synthetic-4,unknown,false,false,0,0,a4,c4,unknown\n",
                 encoding="utf-8")
             result = audit_missions(tmp)
         metrics = result["metrics"]
         self.assertEqual(result["status"], "FAIL")  # unresolved anomaly
         self.assertEqual(metrics["unknown"], 1)
-        # 2 verified successes out of 4 started, not out of 3 resolved.
-        self.assertEqual(metrics["verified_success_rate"], 0.5)
+        # 2 note-marked verifications out of 4 started, not out of 3 resolved.
+        self.assertEqual(metrics["note_marked_independent_verification_rate"], 0.5)
         self.assertEqual(metrics["completion_rate"], 0.5)
 
     def test_missing_dataset_fails_without_crashing(self):

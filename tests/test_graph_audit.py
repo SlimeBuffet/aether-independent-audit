@@ -55,5 +55,23 @@ class GraphAuditTests(unittest.TestCase):
         self.assertGreaterEqual(result["anomaly_count"], 5)
 
 
+    def test_node_type_and_relation_type_columns_are_read(self):
+        # Regression: released datasets use node_type/relation_type;
+        # the auditor must not report every type as "unknown".
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_release(
+                tmp,
+                "node_id,node_type\nsynthetic-a,skill\n"
+                "synthetic-b,candidate\n",
+                "edge_id,source_id,relation_type,target_id\n"
+                "e1,synthetic-a,references,synthetic-b\n")
+            result = audit_graph(release)
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(result["metrics"]["node_types"],
+                         {"candidate": 1, "skill": 1})
+        self.assertEqual(result["metrics"]["edge_types"],
+                         {"references": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

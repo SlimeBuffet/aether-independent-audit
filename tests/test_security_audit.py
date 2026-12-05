@@ -30,8 +30,14 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(metrics["open_count"], 0)
 
     def test_explicit_empty_findings_dataset_passes(self):
+        # Empty findings PASS only with complete scan coverage evidence.
         with tempfile.TemporaryDirectory() as tmp:
-            result = audit_security(write_findings(tmp, ""))
+            release = write_findings(tmp, "")
+            (Path(tmp) / "security" / "scan_manifest.json").write_text(
+                '{"scope": "synthetic", "files_scanned": 2,'
+                ' "files_in_scope": 2, "exclusions": []}',
+                encoding="utf-8")
+            result = audit_security(release)
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(result["metrics"]["findings_count"], 0)
 
@@ -48,6 +54,27 @@ class SecurityAuditTests(unittest.TestCase):
             result = audit_security(tmp)
         self.assertEqual(result["status"], "FAIL")
         self.assertEqual(result["missing_count"], 1)
+
+
+    def test_partial_scan_coverage_fails_despite_zero_findings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_findings(tmp, "")
+            (Path(tmp) / "security" / "scan_manifest.json").write_text(
+                '{"scope": "synthetic package", "files_scanned": 14,'
+                ' "files_in_scope": 16, "exclusions": []}',
+                encoding="utf-8")
+            result = audit_security(release)
+        self.assertEqual(result["status"], "FAIL")
+        coverage = result["metrics"]["scan_coverage"]
+        self.assertEqual(coverage["files_scanned"], 14)
+        self.assertEqual(coverage["coverage_rate"], 0.875)
+
+    def test_missing_scan_manifest_fails_unscoped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = audit_security(write_findings(tmp, ""))
+        self.assertEqual(result["status"], "FAIL")
+        self.assertFalse(
+            result["metrics"]["scan_coverage"]["manifest_present"])
 
 
 if __name__ == "__main__":
