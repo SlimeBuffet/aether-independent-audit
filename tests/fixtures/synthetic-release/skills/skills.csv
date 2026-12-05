@@ -1,4 +1,4 @@
-id,name,score,dataset_label
-synthetic-skill-1,Synthetic skill one,70,SYNTHETIC
-synthetic-skill-2,Synthetic skill two,80,SYNTHETIC
-synthetic-skill-3,Synthetic skill three,90,SYNTHETIC
+id,name,score,event_kind,dataset_label
+synthetic-skill-1,Synthetic skill one,70,independent_regrade,SYNTHETIC
+synthetic-skill-2,Synthetic skill two,80,independent_regrade,SYNTHETIC
+synthetic-skill-3,Synthetic skill three,90,independent_regrade_sample,SYNTHETIC
