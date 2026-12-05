@@ -2,7 +2,7 @@
   "$id": "schemas/skills.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": true,
-  "description": "One record from skills/skills.* (CSV, JSONL, or JSON). The auditor recomputes descriptive statistics; a score is a recorded value, not an endorsement.",
+  "description": "One record from skills/scores.* or skills/regrades.* (CSV, JSONL, or JSON). The auditor recomputes descriptive statistics and deduplicates the latest independent event per skill by evaluated_at; a score is a recorded value, not an endorsement, and a skill-audit PASS is structural dataset validity only, not competence certification.",
   "properties": {
     "domain": {
       "type": "string"
@@ -44,6 +44,25 @@
     "rubric_version": {
       "description": "Rubric version, or 'unknown' when not recorded.",
       "type": "string"
+    },
+    "skill_id": {
+      "description": "Skill identifier (alternative to id).",
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "evaluated_at": {
+      "description": "When the re-grade was evaluated: an ISO 8601 date/time string (offsets and Z accepted; naive values read as UTC by the auditor), or the literal 'unknown' when not recorded. A present value that is neither is an invalid_timestamp anomaly and is excluded from deduplication. Never invent a date.",
+      "type": "string"
+    },
+    "sequence": {
+      "description": "Recorded order of the event within the dataset (from 1). Deduplication tie-break after evaluated_at, before event_id.",
+      "type": [
+        "integer",
+        "string"
+      ],
+      "minimum": 0
     }
   },
   "title": "Skill score record",
