@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-12-06-r7
+
+Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).
+Snapshot r1–r6 tidak diubah. Dataset dibawa dari r6 dan dinyatakan
+eksplisit di `RELEASE_NOTES.md` r7.
+
+- Baseline konsisten (evaluator P0): pengetatan jangkar eksternal —
+  manifest scan tanpa `external_anchor` dan provenance tanpa
+  `anchor.json` FAIL disengaja. Auditor r7: Evidence integrity FAIL,
+  27 anomali (r6 kini juga FAIL/27 di bawah auditor terbaru; snapshot
+  r6 tidak dikoreksi diam-diam).
+- Ringkasan Blind Holdout 003 (8/60 = 13,3% awal, FP 0/12) dan 004
+  (15/60 = 25,0%, FP 1/12); rerun KNOWN_HOLDOUT_REGRESSION_RESULT,
+  bukan generalisasi (`quality/holdout_003_004_summary.json`).
+- Kalibrasi lintas divisi D02/D04/D17 + adjudikasi: semua dimensi
+  <85 FAIL, kesepakatan per kriteria 14/48 selisih ≤5; skor belum
+  comparable (`quality/calibration_cross_division_001.json`).
+- Scan segar 3 repo lokal 366/366 berkas (pola generik; deny-term
+  privat tidak dibuka), manifest terpin commit SHA, provenance
+  SHA256SUMS 40 entri mencakup 41 berkas dataset, tanpa anchor.
+- Sisa FAIL jujur: Graph (4 orphan), Toolkit (3 NOT_RUN), Mission
+  (field historis), Security (12 terbuka + tanpa jangkar), Evidence
+  (tanpa anchor.json); 27 anomali. M0, plafon 94, HOLD, E2.
+
 ## 2026-12-06-r6
 
 Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).
