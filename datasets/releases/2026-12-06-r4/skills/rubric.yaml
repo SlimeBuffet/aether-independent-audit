@@ -1,0 +1,25 @@
+# Rubric as recorded in the re-grade reports (not reconstructed where noted).
+reconstruction: false
+notes:
+  - The subdomain-expansion reports state the rubric explicitly and identically.
+  - Other missions used variants (listed below); there is no single universal rubric.
+  - All reports record a score ceiling of 94 pending a real-use trial.
+primary_rubric_subdomain_expansion:
+  scale: 100
+  ceiling_until_real_use_trial: 94
+  dimensions:
+    technical_depth: 25
+    operational_workflow: 20
+    routing_overlap: 15
+    safety_failure_modes: 15
+    pilot_evidence: 15
+    provenance: 10
+recorded_variants:
+  research_capabilities: "per-report dimensions, e.g. safety 25 / workflow 25 / pilot evidence / provenance (weights vary by report)"
+  content_seo: "per-dimension scores summing to 100, pass >= 85, any P0/P1 finding blocks pass"
+  deepening_frontend_team: "internal rubric: source depth, proven patterns, measured pilot, licence honesty (weights not recorded)"
+  deepening_subdomain2_self: "checklist criteria (routing, >=15 sources+licences, working pilot, failure modes, validation, honest limits, YAML validity); weights not recorded"
+toolkit_gate_standard:
+  source: "toolkit standard document in the skill-toolkits mission (tim-e)"
+  advance_criteria: [A1_deep_analysis, A2_automation, A3_integration, A4_professional_report, A5_scale_edge_cases]
+  process_gates: [">=15 researched sources with licence from file", "bundled tests (success+failure+edge)", "scripts/README.md", "honest comparison vs reference tool"]
