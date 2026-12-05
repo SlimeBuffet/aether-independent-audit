@@ -16,6 +16,17 @@ overall audit FAILs while required cases remain not run.
 ``completion_rate`` (executed / all per-case rows) are reported
 separately so a 100% executed rate cannot hide unexecuted cases;
 the legacy ``pass_rate`` field keeps the executed-rate meaning.
+
+Blind holdout BLIND-HOLDOUT-002 (H2601-H2605, H2608): aggregate rows
+cannot hide unexecuted cases either -- an aggregate row declaring
+``not_run > 0`` (or status NOT_RUN) FAILs, and an empty 0/0 aggregate
+row is not evidence. A toolkit whose cases are all SKIPPED has no
+executed evidence and FAILs (PARTIAL per toolkit, never overall
+PASS); a skipped majority (``skipped > executed``) is likewise
+PARTIAL/FAIL, so low completion cannot PASS on a minority of passes.
+A NOT_RUN row for an unknown toolkit is still counted in
+``per_case.not_run`` -- unknown ownership must not hide it. Duplicate
+JSON keys in test results are rejected by the shared strict loader.
 """
 
 from __future__ import annotations
@@ -73,6 +84,7 @@ def audit_toolkits(release_dir):
     known_ids = set(toolkit_ids)
 
     passed = failed = skipped = not_run = unknown = 0
+    aggregate_not_run = 0
     per_toolkit = {}
     aggregate_sources = []
     for index, test in enumerate(tests):
@@ -85,26 +97,67 @@ def audit_toolkits(release_dir):
                     f"tests_run={test.get('tests_run')!r} "
                     f"tests_passed={test.get('tests_passed')!r}")
                 continue
+            # H2601: an aggregate row's own not_run declaration is
+            # honoured; 10/10 passed must not hide not_run=5.
+            agg_not_run = 0
+            agg_not_run_raw = field(
+                test, "not_run", "tests_not_run", "not_run_count")
+            if agg_not_run_raw is not None:
+                parsed = parse_count(agg_not_run_raw)
+                if parsed is None:
+                    anomalies.append(
+                        f"aggregate test row #{index} has invalid "
+                        f"not_run count: {agg_not_run_raw!r}")
+                else:
+                    agg_not_run = parsed
+            agg_status = field(test, "status", "result", "outcome")
+            if str(agg_status).strip().lower() in NOT_RUN \
+                    and not agg_not_run:
+                agg_not_run = 1
+            if agg_not_run:
+                aggregate_not_run += agg_not_run
+                anomalies.append(
+                    f"aggregate test row #{index} declares "
+                    f"not_run={agg_not_run} alongside "
+                    f"tests_passed={ok}/{run}; aggregate counts do "
+                    "not hide not-run cases (not PASS)")
+            # H2605: an empty aggregate row is not evidence.
+            if run == 0:
+                anomalies.append(
+                    f"aggregate test row #{index} is empty "
+                    "(tests_run=0/tests_passed=0); an aggregate row "
+                    "with no executed tests is not evidence")
             aggregate_sources.append({
                 "scope": test.get("scope"),
                 "source": test.get("source"),
                 "tests_run": run,
                 "tests_passed": ok,
                 "tests_failed": run - ok,
+                "not_run": agg_not_run,
                 "pass_rate": rate(ok, run),
             })
             continue
         toolkit_id = field(test, "toolkit_id", "toolkit", "id", "name")
         status = field(test, "status", "result", "outcome")
         label = field(test, "test", "test_name", "case", default=f"#{index}")
+        normalised = str(status).strip().lower() if status is not None else ""
         if toolkit_id is None or str(toolkit_id) not in known_ids:
-            anomalies.append(
-                f"test result {label!r} references unknown toolkit: "
-                f"{toolkit_id!r}")
+            # H2604: unknown ownership must not hide a NOT_RUN case
+            # from the r6 metric; count it globally (no per-toolkit
+            # bucket is invented for an unknown id).
+            if normalised in NOT_RUN:
+                not_run += 1
+                anomalies.append(
+                    f"test result {label!r} references unknown "
+                    f"toolkit: {toolkit_id!r} with status NOT_RUN; "
+                    "counted in per_case.not_run (not PASS)")
+            else:
+                anomalies.append(
+                    f"test result {label!r} references unknown "
+                    f"toolkit: {toolkit_id!r}")
             continue
         toolkit_id = str(toolkit_id)
         bucket = per_toolkit.setdefault(toolkit_id, _bucket())
-        normalised = str(status).strip().lower() if status is not None else ""
         if normalised in PASSED:
             passed += 1
             bucket["passed"] += 1
@@ -143,13 +196,32 @@ def audit_toolkits(release_dir):
         bucket["completion_rate"] = rate(executed, total)
         # Legacy field: executed-case pass rate (see module docstring).
         bucket["pass_rate"] = bucket["executed_case_pass_rate"]
+        # H2602/H2603: skipped cases are unexecuted evidence.
+        # All-skipped means nothing ran; a skipped majority means
+        # completion is a minority. Neither may PASS overall.
+        if bucket["skipped"] and executed == 0 \
+                and not bucket["not_run"] and not bucket["unknown"]:
+            anomalies.append(
+                f"toolkit {toolkit_id} has {bucket['skipped']} "
+                "SKIPPED case(s) and no executed case; PASS without "
+                "execution is not evidence (PARTIAL, not PASS)")
+        elif bucket["skipped"] > executed > 0:
+            anomalies.append(
+                f"toolkit {toolkit_id} skipped majority: "
+                f"{bucket['skipped']} skipped vs {executed} "
+                f"executed (completion_rate="
+                f"{bucket['completion_rate']}); low completion is "
+                "PARTIAL, not PASS")
         if total == 0:
             bucket["evidence_status"] = "UNKNOWN_NO_EVIDENCE"
             without_evidence.append(toolkit_id)
         elif bucket["failed"]:
             bucket["evidence_status"] = "FAIL"
-        elif bucket["not_run"] or bucket["unknown"] or not bucket["passed"]:
+        elif bucket["not_run"] or bucket["unknown"] \
+                or not bucket["passed"] \
+                or bucket["skipped"] > executed:
             # Invariant: not_run > 0 => evidence_status != PASS.
+            # Likewise a skipped majority (incl. all-skipped).
             bucket["evidence_status"] = "PARTIAL"
         else:
             bucket["evidence_status"] = "PASS"
@@ -177,6 +249,7 @@ def audit_toolkits(release_dir):
             "pass_rate": rate(passed, passed + failed),
         },
         "aggregate_sources": aggregate_sources,
+        "aggregate_not_run": aggregate_not_run,
         "aggregate_warning": (
             "aggregate scopes may overlap; counts are reported per "
             "source and must not be summed into a unique-test total"),

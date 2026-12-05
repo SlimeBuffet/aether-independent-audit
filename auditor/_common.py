@@ -17,11 +17,41 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 from pathlib import Path
 
 EXTENSIONS = (".csv", ".jsonl", ".json")
 TRUE_VALUES = {"true", "yes", "y", "1"}
 FALSE_VALUES = {"false", "no", "n", "0"}
+
+
+class DuplicateJSONKeyError(ValueError):
+    """A JSON object repeats a key (exact or case-variant).
+
+    BLIND-HOLDOUT-002 H2207/H2608: the standard parser silently keeps
+    the last value, so ``{"status": "NOT_RUN", "status": "PASS"}``
+    audited as PASS. Field lookup in this auditor is case-insensitive
+    (see :func:`field`), so case-variant keys (``Status``/``status``)
+    are equally ambiguous and equally rejected.
+    """
+
+
+def _strict_object(pairs):
+    seen = {}
+    for key, value in pairs:
+        folded = str(key).strip().lower()
+        if folded in seen:
+            raise DuplicateJSONKeyError(
+                f"duplicate JSON key {key!r} "
+                f"(already present as {seen[folded]!r}); "
+                "ambiguous record, last value must not silently win")
+        seen[folded] = key
+    return dict(pairs)
+
+
+def strict_json_loads(text):
+    """``json.loads`` that rejects duplicate object keys at any depth."""
+    return json.loads(text, object_pairs_hook=_strict_object)
 
 
 def find_dataset_file(domain_path, stems):
@@ -74,7 +104,10 @@ def read_records(path):
             if not line:
                 continue
             try:
-                value = json.loads(line)
+                value = strict_json_loads(line)
+            except DuplicateJSONKeyError as exc:
+                errors.append(f"{path}:{line_no}: {exc}")
+                continue
             except json.JSONDecodeError as exc:
                 errors.append(f"{path}:{line_no}: invalid JSON ({exc.msg})")
                 continue
@@ -84,7 +117,9 @@ def read_records(path):
                 errors.append(f"{path}:{line_no}: record is not an object")
     elif suffix == ".json":
         try:
-            value = json.loads(text) if text.strip() else []
+            value = strict_json_loads(text) if text.strip() else []
+        except DuplicateJSONKeyError as exc:
+            return [], [f"{path}: {exc}"]
         except json.JSONDecodeError as exc:
             return [], [f"{path}: invalid JSON ({exc.msg})"]
         if isinstance(value, dict):
@@ -156,9 +191,15 @@ def parse_number(value):
 
 
 def parse_count(value):
-    """Non-negative int for count values, None otherwise."""
+    """Non-negative int for count values, None otherwise.
+
+    Non-integral floats are rejected, never truncated (H2106:
+    ``parse_count(2.5)`` must not become 2); non-finite values are
+    rejected instead of raising in ``int()``.
+    """
     number = parse_number(value)
-    if number is None or number < 0 or number != int(number):
+    if (number is None or not math.isfinite(number) or number < 0
+            or number != int(number)):
         return None
     return int(number)
 

@@ -28,6 +28,20 @@ was not scanned (``in_scope: true``, a positive
 ``unscanned_in_scope`` count, or wording to that effect) contradicts
 complete-coverage numbers and FAILs; malformed exclusion entries
 (not a list of path/reason objects) FAIL as unverifiable claims.
+
+Blind holdout BLIND-HOLDOUT-002 (H2201-H2208): supporting evidence is
+cross-checked between manifest fields, not just present.
+``files_scanned_by_repo`` keys must equal ``commit_shas`` keys; when
+``dataset_file_count`` is the *only* supporting evidence,
+``files_scanned``/``files_in_scope`` may not exceed the recomputed
+release-tree file count (a scan beyond the released tree needs a file
+list or per-repo evidence pinned to commits); exclusion paths must be
+relative and traversal-free; the all-zero commit SHA is the git null
+object, not a scanned snapshot; declared exclusion counts must be
+consistent with ``files_in_scope`` (a larger excluded universe must
+be declared via ``total_files`` >= in-scope + excluded); ``scope``
+and a parseable, non-future ``scanned_at`` are required; duplicate
+JSON keys in the manifest are rejected, never last-value-wins.
 """
 
 from __future__ import annotations
@@ -35,12 +49,15 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
-    from ._common import field, load_domain, parse_count, rate, result
+    from ._common import (DuplicateJSONKeyError, field, load_domain,
+                          parse_count, rate, result, strict_json_loads)
 except ImportError:  # pragma: no cover
-    from _common import field, load_domain, parse_count, rate, result
+    from _common import (DuplicateJSONKeyError, field, load_domain,
+                         parse_count, rate, result, strict_json_loads)
 
 SEVERITIES = {"critical", "high", "medium", "low", "info", "informational"}
 OPEN = {"open", "unresolved", "pending", "in_progress", "in-progress",
@@ -67,16 +84,41 @@ def _exclusion_admits_in_scope_unscanned(entry):
     return bool(_IN_SCOPE_RE.search(text) and _UNSCANNED_RE.search(text))
 
 
-def _check_exclusions(exclusions, scanned, in_scope, anomalies):
-    """Validate exclusion format/consistency; return admission count."""
+def _exclusion_path_escapes(path_text):
+    """First absolute/traversal component of an exclusion path, or None.
+
+    Released manifests name several paths in one comma-separated
+    string (``.git/, __pycache__/``); each component is checked.
+    H2203: ``/etc/passwd`` with a benign reason is not an exclusion
+    from a release scan scope, it is a path outside any scope.
+    """
+    for component in str(path_text).split(","):
+        component = component.strip()
+        if not component:
+            continue
+        if (component.startswith(("/", "\\", "~/"))
+                or component == "~"
+                or re.match(r"^[A-Za-z]:([\\/]|$)", component)
+                or ".." in re.split(r"[/\\]", component)):
+            return component
+    return None
+
+
+def _check_exclusions(exclusions, scanned, in_scope, anomalies,
+                      declared_total=None):
+    """Validate exclusion format/consistency.
+
+    Returns (admission count, declared excluded-file total).
+    """
     if exclusions is None:
         exclusions = []
     if not isinstance(exclusions, list):
         anomalies.append(
             "security scan manifest exclusions is not a list of "
             f"path/reason entries: {exclusions!r}")
-        return 0
+        return 0, 0
     admissions = 0
+    declared_excluded = 0
     for index, entry in enumerate(exclusions):
         if not isinstance(entry, dict) or not str(
                 entry.get("path", "")).strip() or not str(
@@ -85,12 +127,26 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies):
                 f"security scan manifest exclusions[{index}] is not a "
                 f"path/reason entry: {entry!r}; unverifiable exclusion")
             continue
+        escaping = _exclusion_path_escapes(entry.get("path", ""))
+        if escaping is not None:
+            anomalies.append(
+                f"security scan manifest exclusions[{index}] path is "
+                f"absolute or traverses outside the scan scope: "
+                f"{escaping!r}; exclusions must name relative paths")
+        counted = False
         for count_key in ("count", "file_count", "files"):
-            if count_key in entry and parse_count(entry[count_key]) is None:
-                anomalies.append(
-                    f"security scan manifest exclusions[{index}] "
-                    f"{count_key} is not a valid count: "
-                    f"{entry[count_key]!r}")
+            if count_key in entry:
+                count = parse_count(entry[count_key])
+                if count is None:
+                    anomalies.append(
+                        f"security scan manifest exclusions[{index}] "
+                        f"{count_key} is not a valid count: "
+                        f"{entry[count_key]!r}")
+                elif not counted:
+                    # First valid count key per entry is the count;
+                    # further keys are validated but not double-summed.
+                    declared_excluded += count
+                    counted = True
         if _exclusion_admits_in_scope_unscanned(entry):
             admissions += 1
             if scanned is not None and scanned == in_scope:
@@ -104,7 +160,25 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies):
                     "security scan manifest exclusions admit an "
                     f"in-scope file was not scanned: {entry!r}; "
                     "scan coverage is incomplete by admission")
-    return admissions
+    # H2205: declared exclusion counts must fit the manifest totals.
+    # An excluded universe larger than the in-scope set is only
+    # consistent when the manifest declares a total covering both.
+    if in_scope is not None and declared_excluded:
+        if declared_total is not None:
+            if declared_total < in_scope + declared_excluded:
+                anomalies.append(
+                    "security scan manifest exclusions declare "
+                    f"{declared_excluded} excluded files, but "
+                    f"total_files={declared_total} < files_in_scope="
+                    f"{in_scope} + excluded; totals are inconsistent")
+        elif declared_excluded > in_scope:
+            anomalies.append(
+                "security scan manifest exclusions declare "
+                f"{declared_excluded} excluded files against "
+                f"files_in_scope={in_scope} with no total_files "
+                "covering in-scope + excluded; exclusion count is "
+                "inconsistent with the manifest totals")
+    return admissions, declared_excluded
 
 
 def _scan_coverage(release_dir, anomalies):
@@ -118,12 +192,53 @@ def _scan_coverage(release_dir, anomalies):
                 "files_in_scope": None, "coverage_rate": None,
                 "exclusions": []}
     try:
-        manifest = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        # H2207: duplicate keys are ambiguous evidence, never
+        # last-value-wins ({"files_scanned": 999, ...: 2}).
+        manifest = strict_json_loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError,
+            DuplicateJSONKeyError) as exc:
         anomalies.append(f"security scan manifest unreadable: {exc}")
         return {"manifest_present": True, "files_scanned": None,
                 "files_in_scope": None, "coverage_rate": None,
                 "exclusions": []}
+    if not isinstance(manifest, dict):
+        anomalies.append(
+            "security scan manifest is not a JSON object: "
+            f"{manifest!r}")
+        return {"manifest_present": True, "files_scanned": None,
+                "files_in_scope": None, "coverage_rate": None,
+                "exclusions": []}
+    # H2208: a PASS must state what was scanned and when.
+    scope = manifest.get("scope")
+    if not isinstance(scope, str) or not scope.strip():
+        anomalies.append(
+            "security scan manifest lacks a non-empty scope; "
+            "PASS would be unscoped")
+    scanned_at = manifest.get("scanned_at")
+    moment = None
+    if isinstance(scanned_at, str) and scanned_at.strip():
+        candidate = scanned_at.strip()
+        if candidate[-1:] in ("Z", "z"):
+            candidate = candidate[:-1] + "+00:00"
+        try:
+            moment = datetime.fromisoformat(candidate)
+        except ValueError:
+            moment = None
+    if moment is None:
+        anomalies.append(
+            "security scan manifest lacks a parseable ISO 8601 "
+            f"scanned_at: {scanned_at!r}; scan time is unknown")
+    else:
+        if moment.tzinfo is None:
+            # Stated interpretation, as in skill_audit: naive = UTC.
+            moment = moment.replace(tzinfo=timezone.utc)
+        # H2206: a future scan has not happened. One day of clock
+        # skew is tolerated; 2999-01-01 is not clock skew.
+        if moment > datetime.now(timezone.utc) + timedelta(days=1):
+            anomalies.append(
+                "security scan manifest scanned_at is in the "
+                f"future: {scanned_at!r}; a scan that has not "
+                "happened is not evidence")
     expected_release = Path(release_dir).name
     manifest_release = manifest.get("release")
     if manifest_release != expected_release:
@@ -145,6 +260,13 @@ def _scan_coverage(release_dir, anomalies):
                 anomalies.append(
                     f"security scan manifest commit_shas[{repo!r}] "
                     f"is not a 40-hex commit SHA: {sha!r}")
+            elif sha == "0" * 40:
+                # H2204: the all-zero SHA is git's null object id;
+                # it pins no snapshot that could have been scanned.
+                anomalies.append(
+                    f"security scan manifest commit_shas[{repo!r}] "
+                    "is the all-zero null SHA; scanned snapshot is "
+                    "not pinned to a real commit")
     scanned = parse_count(manifest.get("files_scanned",
                                        manifest.get(
                                            "files_scanned_by_builtin_scanner")))
@@ -164,12 +286,28 @@ def _scan_coverage(release_dir, anomalies):
             f"{declared_dataset} != recomputed {dataset_recomputed} "
             "files in release dataset tree; manifest does not match disk")
     by_repo = manifest.get("files_scanned_by_repo")
-    if isinstance(by_repo, dict) and by_repo and scanned is not None:
-        parts = [parse_count(v) for v in by_repo.values()]
-        if any(v is None for v in parts) or sum(parts) != scanned:
+    if by_repo is not None and not isinstance(by_repo, dict):
+        anomalies.append(
+            "security scan manifest files_scanned_by_repo is not "
+            f"an object of per-repo counts: {by_repo!r}")
+        by_repo = None
+    if isinstance(by_repo, dict) and by_repo:
+        # H2201: per-repo evidence must name exactly the repos
+        # pinned in commit_shas; an invented repo key (or a pinned
+        # repo with no scanned count) breaks the cross-check.
+        if set(by_repo) != set(commit_shas):
             anomalies.append(
-                "security scan manifest files_scanned_by_repo does "
-                f"not sum to files_scanned={scanned}: {by_repo!r}")
+                "security scan manifest files_scanned_by_repo keys "
+                f"{sorted(by_repo)} do not match commit_shas keys "
+                f"{sorted(commit_shas)}; per-repo evidence is not "
+                "pinned to the declared commits")
+        if scanned is not None:
+            parts = [parse_count(v) for v in by_repo.values()]
+            if any(v is None for v in parts) or sum(parts) != scanned:
+                anomalies.append(
+                    "security scan manifest files_scanned_by_repo "
+                    f"does not sum to files_scanned={scanned}: "
+                    f"{by_repo!r}")
     file_list = manifest.get("files", manifest.get("file_list"))
     if file_list is not None:
         if not isinstance(file_list, list) or not all(
@@ -195,8 +333,18 @@ def _scan_coverage(release_dir, anomalies):
                 f"security scan manifest file list has "
                 f"{len(file_list)} entries != files_scanned={scanned}")
     exclusions = manifest.get("exclusions", [])
-    admissions = _check_exclusions(exclusions, scanned, in_scope,
-                                   anomalies)
+    declared_total = parse_count(
+        manifest.get("total_files",
+                     manifest.get("files_total",
+                                  manifest.get("total_file_count"))))
+    if declared_total is not None and in_scope is not None \
+            and declared_total < in_scope:
+        anomalies.append(
+            f"security scan manifest total_files={declared_total} "
+            f"< files_in_scope={in_scope}; totals are inconsistent")
+    admissions, declared_excluded = _check_exclusions(
+        exclusions, scanned, in_scope, anomalies,
+        declared_total=declared_total)
     # H205: numbers without supporting evidence are self-attested.
     supporting = []
     if isinstance(file_list, list) and file_list:
@@ -211,6 +359,19 @@ def _scan_coverage(release_dir, anomalies):
             "files_in_scope with no supporting evidence (file list, "
             "files_scanned_by_repo, or dataset_file_count); invented "
             "numbers would be indistinguishable from a real scan")
+    elif supporting == ["dataset_file_count"]:
+        # H2202: the dataset tree is the only evidence on disk, so
+        # it bounds the claim. Scanning beyond the released tree
+        # needs a file list or per-repo counts pinned to commits.
+        for label, value in (("files_scanned", scanned),
+                             ("files_in_scope", in_scope)):
+            if value is not None and value > dataset_recomputed:
+                anomalies.append(
+                    f"security scan manifest {label}={value} exceeds "
+                    f"the {dataset_recomputed} files in the release "
+                    "dataset tree, and dataset_file_count is its "
+                    "only supporting evidence; the scanned total is "
+                    "not bounded by any evidence on disk")
     if scanned is None or in_scope is None:
         anomalies.append(
             "security scan manifest lacks files_scanned/files_in_scope; "
@@ -237,6 +398,7 @@ def _scan_coverage(release_dir, anomalies):
         "dataset_file_count_declared": declared_dataset,
         "supporting_evidence": supporting,
         "exclusions_in_scope_admissions": admissions,
+        "exclusions_declared_count_total": declared_excluded,
     }
 
 
