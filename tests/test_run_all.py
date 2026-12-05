@@ -1,5 +1,6 @@
 """SYNTHETIC-data tests for the run_all CLI and hash verification."""
 
+import hashlib
 import json
 import shutil
 import subprocess
@@ -22,6 +23,19 @@ def install_fixture(root):
     target = Path(root) / "datasets" / "releases" / RELEASE
     target.parent.mkdir(parents=True)
     shutil.copytree(FIXTURE, target)
+    # Manifest must name the release it is installed as (r4 stale rule);
+    # refresh its SHA256SUMS entry to match.
+    manifest_path = target / "security" / "scan_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["release"] = RELEASE
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n",
+                             encoding="utf-8")
+    digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    sums = target / "provenance" / "SHA256SUMS"
+    lines = [f"{digest}  security/scan_manifest.json"
+             if line.endswith("security/scan_manifest.json") else line
+             for line in sums.read_text(encoding="utf-8").splitlines()]
+    sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return target
 
 

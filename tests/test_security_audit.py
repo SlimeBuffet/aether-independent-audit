@@ -1,5 +1,6 @@
 """SYNTHETIC-data tests for the security evidence auditor."""
 
+import json
 import sys
 import tempfile
 import unittest
@@ -20,6 +21,15 @@ def write_findings(root, body):
     return Path(root)
 
 
+def write_manifest(root, **overrides):
+    manifest = {"release": Path(root).name, "scope": "synthetic",
+                "files_scanned": 2, "files_in_scope": 2,
+                "exclusions": [], "commit_shas": {"synthetic": "0" * 40}}
+    manifest.update(overrides)
+    (Path(root) / "security" / "scan_manifest.json").write_text(
+        json.dumps(manifest), encoding="utf-8")
+
+
 class SecurityAuditTests(unittest.TestCase):
     def test_synthetic_fixture_counts(self):
         result = audit_security(FIXTURE)
@@ -33,10 +43,7 @@ class SecurityAuditTests(unittest.TestCase):
         # Empty findings PASS only with complete scan coverage evidence.
         with tempfile.TemporaryDirectory() as tmp:
             release = write_findings(tmp, "")
-            (Path(tmp) / "security" / "scan_manifest.json").write_text(
-                '{"scope": "synthetic", "files_scanned": 2,'
-                ' "files_in_scope": 2, "exclusions": []}',
-                encoding="utf-8")
+            write_manifest(tmp)
             result = audit_security(release)
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(result["metrics"]["findings_count"], 0)
@@ -59,10 +66,7 @@ class SecurityAuditTests(unittest.TestCase):
     def test_partial_scan_coverage_fails_despite_zero_findings(self):
         with tempfile.TemporaryDirectory() as tmp:
             release = write_findings(tmp, "")
-            (Path(tmp) / "security" / "scan_manifest.json").write_text(
-                '{"scope": "synthetic package", "files_scanned": 14,'
-                ' "files_in_scope": 16, "exclusions": []}',
-                encoding="utf-8")
+            write_manifest(tmp, files_scanned=14, files_in_scope=16)
             result = audit_security(release)
         self.assertEqual(result["status"], "FAIL")
         coverage = result["metrics"]["scan_coverage"]
@@ -75,6 +79,31 @@ class SecurityAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "FAIL")
         self.assertFalse(
             result["metrics"]["scan_coverage"]["manifest_present"])
+
+    def test_stale_manifest_from_previous_release_fails(self):
+        # Regression (r3): manifest.release=r2 audited as r3 passed.
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_findings(tmp, "")
+            write_manifest(tmp, release="2026-12-06-r2")
+            result = audit_security(release)
+        self.assertEqual(result["status"], "FAIL")
+        coverage = result["metrics"]["scan_coverage"]
+        self.assertTrue(coverage["stale"])
+        self.assertTrue(any("STALE" in a for a in result["anomalies"]))
+
+    def test_manifest_without_commit_shas_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_findings(tmp, "")
+            write_manifest(tmp, commit_shas={})
+            result = audit_security(release)
+        self.assertEqual(result["status"], "FAIL")
+
+    def test_manifest_with_malformed_commit_sha_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            release = write_findings(tmp, "")
+            write_manifest(tmp, commit_shas={"synthetic": "not-a-sha"})
+            result = audit_security(release)
+        self.assertEqual(result["status"], "FAIL")
 
 
 if __name__ == "__main__":
