@@ -26,11 +26,13 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from ._common import (case_variant_groups, field, load_domain,
-                          parse_bool, parse_count, rate, result)
+    from ._common import (case_variant_groups, control_id_anomaly,
+                          field, load_domain, parse_bool, parse_count,
+                          rate, result)
 except ImportError:  # pragma: no cover
-    from _common import (case_variant_groups, field, load_domain,
-                         parse_bool, parse_count, rate, result)
+    from _common import (case_variant_groups, control_id_anomaly,
+                         field, load_domain, parse_bool, parse_count,
+                         rate, result)
 
 COMPLETED = {"completed", "complete", "done", "finished", "succeeded",
              "success"}
@@ -70,6 +72,11 @@ def audit_missions(release_dir):
             mission_id = f"#{index}"
         else:
             ids.append(str(mission_id))
+            # H7-601: newline+heading in a mission id is report
+            # injection, like graph/security ids.
+            control = control_id_anomaly("mission", mission_id)
+            if control:
+                anomalies.append(control)
 
         status_raw = field(record, "status", "final_status", "outcome", "state", default="")
         status = str(status_raw).strip().lower()

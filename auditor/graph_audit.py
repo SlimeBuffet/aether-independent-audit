@@ -104,7 +104,8 @@ def audit_graph(release_dir):
         variants for variants in folded_ids.values() if len(variants) > 1)
     for variants in case_variant_ids:
         anomalies.append(
-            "case-variant/whitespace-variant graph node ids: "
+            "case-variant/whitespace-variant/homoglyph-variant "
+            "graph node ids: "
             + ", ".join(repr(v) for v in sorted(variants))
             + "; ids differing only by case/whitespace are ambiguous")
     known_ids = set(node_ids)
@@ -139,6 +140,14 @@ def audit_graph(release_dir):
         if source == target:
             self_loops += 1
             anomalies.append(f"graph self-loop on node: {source}")
+        elif fold_id(source) == fold_id(target):
+            # H7-102: A -> Cyrillic A is a self-loop wearing a
+            # homoglyph; identity folding makes it one node.
+            self_loops += 1
+            anomalies.append(
+                "graph self-loop under identity folding "
+                f"(case/whitespace/homoglyph variant): {source!r} "
+                f"-> {target!r}; one node, not two")
         unknown = [n for n in (source, target) if n not in known_ids]
         if unknown:
             invalid_edges += 1

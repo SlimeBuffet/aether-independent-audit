@@ -91,6 +91,19 @@ closes a finding only with a ``duplicate_of`` reference to another,
 non-duplicate finding in the same dataset -- an unreferenced
 duplicate claim, critical or otherwise, stays open.
 
+Blind holdout BLIND-HOLDOUT-007 (H7-201-H7-210): narrow scope
+includes a bare subdirectory/security-subdirectory scope
+("subdirektori keamanan"); exclusion admissions include
+auxiliary-verb forms ("tidak sempat ditinjau") and camelCase
+``inScope``; exclusion paths are NFKC-folded before the traversal
+check (fullwidth "..\uff0f" escapes like "../"); completeness
+shadow fields include bare ``unscanned`` and reversed
+``complete_scan`` (field names compared in canonical
+camelCase-to-snake form); exclusion count aliases include
+``files_excluded``; and declared findings counts
+(``findings_open`` ...) are compared with the recomputed finding
+counts, never ignored beside them.
+
 Blind holdout BLIND-HOLDOUT-006 (H6201-H6210): narrow scope is also
 recognised as "limited/restricted to ..." and Indonesian
 "khusus/terbatas/sebatas ..." (and a bare security-folder scope
@@ -111,6 +124,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from collections import Counter
 from urllib.parse import unquote
 from datetime import datetime, timedelta, timezone
@@ -121,7 +135,8 @@ try:
                           DuplicateJSONKeyError, ExcessiveNestingError,
                           canonical_digest, case_variant_groups, field,
                           fold_id, has_format_chars, load_domain,
-                          parse_bool, parse_count, parse_number,
+                          normalize_key_name, parse_bool,
+                          parse_count, parse_number,
                           rate, result, strict_json_loads,
                           validate_external_anchor)
 except ImportError:  # pragma: no cover
@@ -129,7 +144,8 @@ except ImportError:  # pragma: no cover
                          DuplicateJSONKeyError, ExcessiveNestingError,
                          canonical_digest, case_variant_groups, field,
                          fold_id, has_format_chars, load_domain,
-                         parse_bool, parse_count, parse_number,
+                         normalize_key_name, parse_bool,
+                         parse_count, parse_number,
                          rate, result, strict_json_loads,
                          validate_external_anchor)
 
@@ -154,7 +170,8 @@ _IN_SCOPE_RE = re.compile(
     r"in[-\s]?scope|dalam\s+(?:scope|cakupan)|berkas\s+dalam|"
     r"files?\s+in\s+(?:the\s+)?scope", re.IGNORECASE)
 _UNSCANNED_RE = re.compile(
-    r"not\s+(?:scanned|covered|included|inspected|checked|examined|"
+    r"not\s+(?:yet\s+)?(?:scanned|covered|included|inspected|"
+    r"checked|examined|"
     r"reviewed|audited|verified|seen|read|looked\s+at)|"
     r"never\s+(?:inspected|scanned|checked|examined|covered|"
     r"reviewed|audited|verified|seen|read)|"
@@ -165,10 +182,15 @@ _UNSCANNED_RE = re.compile(
     r"excluded\s+from\s+(?:the\s+)?scan|"
     r"missing\s+from\s+(?:the\s+)?scan|"
     # H6204: "tidak ditinjau" and kin (tinjau/ulas/audit/teliti).
-    r"tidak\s+(?:di)?(?:pindai|periksa|scan|cek|tinjau|ulas|audit|"
-    r"teliti|baca|verifikasi)|"
-    r"belum\s+(?:di)?(?:pindai|periksa|scan|cek|tinjau|ulas|audit|"
-    r"teliti|baca|verifikasi)|"
+    # H7-202: "tidak sempat ditinjau" -- an auxiliary (sempat/
+    # pernah/juga...) between the negation and the verb admits
+    # exactly what "tidak ditinjau" admits.
+    r"tidak\s+(?:(?:sempat|pernah|juga|jadi|bisa|dapat|akan|"
+    r"lagi)\s+)?(?:di)?(?:pindai|periksa|scan|cek|tinjau|ulas|"
+    r"audit|teliti|baca|verifikasi)|"
+    r"belum\s+(?:(?:sempat|pernah|juga|jadi|bisa|dapat|akan|"
+    r"lagi)\s+)?(?:di)?(?:pindai|periksa|scan|cek|tinjau|ulas|"
+    r"audit|teliti|baca|verifikasi)|"
     r"tanpa\s+(?:di)?(?:pindai|periksa|tinjau|ulas|audit|teliti)|"
     r"dilewati|dilewatkan|"
     r"terlewatkan|dilompati|tidak\s+ikut\s+(?:di)?(?:pindai|periksa|scan)|"
@@ -213,8 +235,17 @@ _NARROW_SCOPE_RE = re.compile(
 # full-scope wording -- "seluruh repo termasuk folder keamanan" --
 # the phrase is an inclusion mention, not the scope.)
 _SECURITY_FOLDER_SCOPE_RE = re.compile(
-    r"\b(?:security|keamanan)\s+(?:folder|directory|direktori)\b"
-    r"|\b(?:folder|directory|direktori)\s+(?:security|keamanan)\b",
+    r"\b(?:security|keamanan)\s+(?:sub)?(?:folder|directory|"
+    r"direktori)\b"
+    # H7-201: "subdirektori keamanan" is the security folder with
+    # a sub- prefix; \b before "direktori" never matched inside
+    # "subdirektori", so the narrow scope PASSed beside
+    # full-coverage numbers. A bare subdirectory scope is narrow
+    # for the same reason (full-scope wording still exempts an
+    # inclusion mention).
+    r"|\b(?:sub)?(?:folder|directory|direktori)\s+"
+    r"(?:security|keamanan)\b"
+    r"|\bsub(?:direktori|directory|folder)\b",
     re.IGNORECASE)
 _FULL_SCOPE_RE = re.compile(
     r"\b(?:seluruh|semua|entire|whole|full|complete|every|all)\b"
@@ -226,8 +257,18 @@ _FULL_SCOPE_RE = re.compile(
 MAX_SCAN_AGE_DAYS = 90
 
 
+def _normalised_entry(entry):
+    """Exclusion entry with field names in canonical form.
+
+    H7-206: ``inScope=true`` admits exactly what ``in_scope=true``
+    admits; camelCase spelling does not un-admit it.
+    """
+    return {normalize_key_name(k): v for k, v in entry.items()}
+
+
 def _exclusion_admits_in_scope_unscanned(entry):
     """True when an exclusion entry admits in-scope material unscanned."""
+    entry = _normalised_entry(entry)
     # H3205: "true" the string admits exactly what true the boolean
     # admits; type games do not un-admit it.
     if entry.get("in_scope") is True or \
@@ -248,7 +289,10 @@ def _exclusion_path_escapes(path_text):
     H2203: ``/etc/passwd`` with a benign reason is not an exclusion
     from a release scan scope, it is a path outside any scope.
     """
-    for component in str(path_text).split(","):
+    # H7-203: fullwidth "..\uff0f..\uff0fetc/passwd" is traversal
+    # to every NFKC-folding consumer; normalise before judging.
+    path_text = unicodedata.normalize("NFKC", str(path_text))
+    for component in path_text.split(","):
         component = component.strip()
         if not component:
             continue
@@ -258,7 +302,8 @@ def _exclusion_path_escapes(path_text):
         # before judging the path.
         decoded = component
         for _ in range(5):
-            unquoted = unquote(decoded)
+            unquoted = unicodedata.normalize(
+                "NFKC", unquote(decoded))
             if unquoted == decoded:
                 break
             decoded = unquoted
@@ -286,13 +331,16 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
         return 0, 0
     admissions = 0
     declared_excluded = 0
-    for index, entry in enumerate(exclusions):
+    for index, raw_entry in enumerate(exclusions):
+        entry = _normalised_entry(raw_entry) \
+            if isinstance(raw_entry, dict) else raw_entry
         if not isinstance(entry, dict) or not str(
                 entry.get("path", "")).strip() or not str(
                 entry.get("reason", "")).strip():
             anomalies.append(
                 f"security scan manifest exclusions[{index}] is not a "
-                f"path/reason entry: {entry!r}; unverifiable exclusion")
+                f"path/reason entry: {raw_entry!r}; "
+                "unverifiable exclusion")
             continue
         escaping = _exclusion_path_escapes(entry.get("path", ""))
         if escaping is not None:
@@ -316,7 +364,14 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
                 f"{entry['unscanned_in_scope']!r}; malformed "
                 "exclusion claim")
         declared_counts = {}
-        for count_key in ("count", "file_count", "files"):
+        # H7-209: files_excluded/excluded_files are count claims
+        # like count/file_count; ignoring the spelling let an
+        # exclusion declare 9999 excluded files against a small
+        # in-scope total with no total_files covering them.
+        for count_key in ("count", "file_count", "files",
+                          "files_excluded", "excluded_files",
+                          "excluded_count", "total_excluded",
+                          "file_excluded_count"):
             if count_key in entry:
                 count = parse_count(entry[count_key])
                 if count is None:
@@ -401,17 +456,20 @@ _SHADOW_COUNT_GROUPS = (
 
 
 def _check_shadow_count_fields(manifest, anomalies):
+    normalised = {normalize_key_name(k): (k, v)
+                  for k, v in manifest.items()}
     for group in _SHADOW_COUNT_GROUPS:
         declared = {}
         for key in group:
-            if key not in manifest:
+            if key not in normalised:
                 continue
-            count = parse_count(manifest[key])
+            raw_key, raw_value = normalised[key]
+            count = parse_count(raw_value)
             if count is None:
                 anomalies.append(
-                    f"security scan manifest {key} is not a valid "
-                    f"count: {manifest[key]!r}; malformed shadow "
-                    "field claim")
+                    f"security scan manifest {raw_key} is not a "
+                    f"valid count: {raw_value!r}; malformed "
+                    "shadow field claim")
             else:
                 declared[key] = count
         if len(set(declared.values())) > 1:
@@ -430,13 +488,20 @@ def _check_shadow_count_fields(manifest, anomalies):
 # incomplete scans PASS. Declared coverage rates must likewise
 # agree with the counts they summarise.
 _UNSCANNED_COUNT_FIELDS = (
+    # H7-204: bare "unscanned" is the same admission as
+    # "files_unscanned" with a shorter name.
+    "unscanned", "unscanned_total", "total_unscanned",
     "files_unscanned", "unscanned_files", "files_not_scanned",
     "not_scanned_files", "unscanned_count", "unscanned_in_scope",
     "files_missing", "missing_files", "files_remaining",
     "remaining_files", "files_pending", "pending_files")
 _COMPLETE_FIELDS = (
-    "scan_complete", "complete", "coverage_complete",
-    "fully_scanned", "scan_completed", "is_complete")
+    # H7-205: "complete_scan" reverses "scan_complete"; word
+    # order does not un-admit an incomplete scan.
+    "scan_complete", "complete_scan", "complete",
+    "coverage_complete", "fully_scanned", "scan_completed",
+    "completed_scan", "is_complete", "scan_is_complete",
+    "is_scan_complete", "scan_finished", "finished_scan")
 _COVERAGE_FRACTION_FIELDS = ("coverage_rate", "coverage")
 _COVERAGE_PERCENT_FIELDS = ("coverage_percent",
                             "coverage_percentage")
@@ -447,62 +512,81 @@ def _check_completeness_shadow_fields(manifest, scanned, in_scope,
     shortfall = None
     if scanned is not None and in_scope is not None:
         shortfall = in_scope - scanned
-    for key in _UNSCANNED_COUNT_FIELDS:
-        if key not in manifest:
+    # Field names are compared in canonical form, so camelCase
+    # spellings (unscannedCount, completeScan) are the same
+    # shadow claims as their snake_case twins.
+    for raw_key, raw_value in manifest.items():
+        key = normalize_key_name(raw_key)
+        is_unscanned_count = key in _UNSCANNED_COUNT_FIELDS or (
+            re.search(r"unscanned|not_scanned|unexamined|"
+                      r"unreviewed", key)
+            and (key.startswith(("files_", "total_"))
+                 or key.endswith(("_count", "_files", "_total"))))
+        if is_unscanned_count:
+            declared = parse_count(raw_value)
+            if declared is None:
+                anomalies.append(
+                    f"security scan manifest {raw_key} is not a "
+                    f"valid count: {raw_value!r}; malformed "
+                    "shadow field claim")
+            elif shortfall is not None and declared != shortfall:
+                anomalies.append(
+                    f"security scan manifest {raw_key}={declared} "
+                    f"contradicts files_scanned={scanned}/"
+                    f"files_in_scope={in_scope} (shortfall "
+                    f"{shortfall}); contradictory coverage "
+                    "claims, the unscanned admission must not "
+                    "be ignored")
             continue
-        declared = parse_count(manifest[key])
-        if declared is None:
-            anomalies.append(
-                f"security scan manifest {key} is not a valid "
-                f"count: {manifest[key]!r}; malformed shadow "
-                "field claim")
-        elif shortfall is not None and declared != shortfall:
-            anomalies.append(
-                f"security scan manifest {key}={declared} "
-                f"contradicts files_scanned={scanned}/"
-                f"files_in_scope={in_scope} (shortfall "
-                f"{shortfall}); contradictory coverage claims, "
-                "the unscanned admission must not be ignored")
-    for key in _COMPLETE_FIELDS:
-        if key not in manifest:
-            continue
-        declared = parse_bool(manifest[key])
-        if declared is None:
-            anomalies.append(
-                f"security scan manifest {key} is not a boolean: "
-                f"{manifest[key]!r}; malformed shadow field claim")
-        elif declared is False:
-            anomalies.append(
-                f"security scan manifest {key}=false admits the "
-                "scan is incomplete beside files_scanned="
-                f"{scanned}/files_in_scope={in_scope}; incomplete "
-                "by admission, not PASS")
-        elif shortfall:
-            anomalies.append(
-                f"security scan manifest {key}=true contradicts "
-                f"files_scanned={scanned} < files_in_scope="
-                f"{in_scope}; contradictory coverage claims")
+        is_complete_flag = key in _COMPLETE_FIELDS or (
+            re.search(r"complete|completed|finished", key)
+            and re.search(r"scan|coverage", key)
+            and not key.endswith(("_at", "_time", "_date", "_by")))
+        if is_complete_flag:
+            declared = parse_bool(raw_value)
+            if declared is None:
+                anomalies.append(
+                    f"security scan manifest {raw_key} is not a "
+                    f"boolean: {raw_value!r}; malformed shadow "
+                    "field claim")
+            elif declared is False:
+                anomalies.append(
+                    f"security scan manifest {raw_key}=false "
+                    "admits the scan is incomplete beside "
+                    f"files_scanned={scanned}/files_in_scope="
+                    f"{in_scope}; incomplete by admission, "
+                    "not PASS")
+            elif shortfall:
+                anomalies.append(
+                    f"security scan manifest {raw_key}=true "
+                    f"contradicts files_scanned={scanned} < "
+                    f"files_in_scope={in_scope}; contradictory "
+                    "coverage claims")
     if scanned is not None and in_scope:
         actual = scanned / in_scope
+        normalised = {normalize_key_name(k): (k, v)
+                      for k, v in manifest.items()}
         for key in _COVERAGE_FRACTION_FIELDS:
-            if key not in manifest:
+            if key not in normalised:
                 continue
-            declared = parse_number(manifest[key])
+            raw_key, raw_value = normalised[key]
+            declared = parse_number(raw_value)
             if declared is None or abs(declared - actual) > 0.01:
                 anomalies.append(
-                    f"security scan manifest {key}="
-                    f"{manifest[key]!r} contradicts recomputed "
+                    f"security scan manifest {raw_key}="
+                    f"{raw_value!r} contradicts recomputed "
                     f"coverage {actual} from files_scanned="
                     f"{scanned}/files_in_scope={in_scope}; shadow "
                     "coverage claim must agree with the counts")
         for key in _COVERAGE_PERCENT_FIELDS:
-            if key not in manifest:
+            if key not in normalised:
                 continue
-            declared = parse_number(manifest[key])
+            raw_key, raw_value = normalised[key]
+            declared = parse_number(raw_value)
             if declared is None or abs(declared - actual * 100) > 1:
                 anomalies.append(
-                    f"security scan manifest {key}="
-                    f"{manifest[key]!r} contradicts recomputed "
+                    f"security scan manifest {raw_key}="
+                    f"{raw_value!r} contradicts recomputed "
                     f"coverage {actual * 100}% from files_scanned="
                     f"{scanned}/files_in_scope={in_scope}; shadow "
                     "coverage claim must agree with the counts")
@@ -755,6 +839,47 @@ def _scan_coverage(release_dir, anomalies):
     admissions, declared_excluded = _check_exclusions(
         exclusions, scanned, in_scope, anomalies,
         declared_total=declared_total)
+    # H7-209 kin: a manifest-level excluded count is bound by the
+    # same totals arithmetic as exclusion-entry counts.
+    normalised_manifest = {normalize_key_name(k): (k, v)
+                           for k, v in manifest.items()}
+    for key in ("files_excluded", "excluded_files",
+                "total_excluded", "excluded_count"):
+        if key not in normalised_manifest:
+            continue
+        raw_key, raw_value = normalised_manifest[key]
+        declared = parse_count(raw_value)
+        if declared is None:
+            anomalies.append(
+                f"security scan manifest {raw_key} is not a "
+                f"valid count: {raw_value!r}; malformed shadow "
+                "field claim")
+        elif in_scope is not None and declared_total is not None \
+                and declared_total < in_scope + declared:
+            anomalies.append(
+                f"security scan manifest {raw_key}={declared} "
+                f"excluded files, but total_files="
+                f"{declared_total} < files_in_scope={in_scope} "
+                "+ excluded; totals are inconsistent")
+        elif in_scope is not None and declared_total is None \
+                and declared > in_scope:
+            anomalies.append(
+                f"security scan manifest {raw_key}={declared} "
+                f"excluded files against files_in_scope="
+                f"{in_scope} with no total_files covering "
+                "in-scope + excluded; exclusion count is "
+                "inconsistent with the manifest totals")
+    # H7-210: declared findings counts are shadow claims about
+    # the findings dataset; audit_security compares them with
+    # the recomputed counts (findings_open=0 beside an open
+    # critical finding must not PASS on the convenient number).
+    declared_findings = {}
+    for key in ("findings_open", "open_findings", "findings_total",
+                "total_findings", "findings_count",
+                "findings_closed", "closed_findings"):
+        if key in normalised_manifest:
+            raw_key, raw_value = normalised_manifest[key]
+            declared_findings[key] = (raw_key, raw_value)
     # H3207: plausibility cap on every declared universe.
     for label, value in (("files_scanned", scanned),
                          ("files_in_scope", in_scope),
@@ -879,6 +1004,10 @@ def _scan_coverage(release_dir, anomalies):
         "supporting_evidence": supporting,
         "exclusions_in_scope_admissions": admissions,
         "exclusions_declared_count_total": declared_excluded,
+        "declared_findings_counts": {
+            key: value for key, (_raw, value)
+            in declared_findings.items()},
+        "_declared_findings_raw": declared_findings,
         "external_anchor_status": anchor_status,
     }
 
@@ -1006,6 +1135,29 @@ def audit_security(release_dir):
             "ambiguous evidence")
 
     coverage = _scan_coverage(release_dir, anomalies)
+    declared_findings = coverage.pop("_declared_findings_raw", {})
+    recomputed_findings = {
+        "findings_open": open_count, "open_findings": open_count,
+        "findings_total": len(records),
+        "total_findings": len(records),
+        "findings_count": len(records),
+        "findings_closed": by_status.get("closed", 0),
+        "closed_findings": by_status.get("closed", 0),
+    }
+    for key, (raw_key, raw_value) in declared_findings.items():
+        declared = parse_count(raw_value)
+        if declared is None:
+            anomalies.append(
+                f"security scan manifest {raw_key} is not a "
+                f"valid count: {raw_value!r}; malformed shadow "
+                "findings claim")
+        elif declared != recomputed_findings[key]:
+            anomalies.append(
+                f"security scan manifest {raw_key}={declared} "
+                f"contradicts the recomputed "
+                f"{recomputed_findings[key]} from the findings "
+                "dataset; shadow findings claim must not ride "
+                "on the audited records")
     metrics = {
         "findings_count": len(records),
         "by_severity": dict(sorted(by_severity.items())),

@@ -47,6 +47,18 @@ declaring a total or mean contradicting the records beside it is a
 shadow aggregate, and a second list-of-objects sibling is a shadow
 dataset; neither is silently ignored.
 
+Blind holdout BLIND-HOLDOUT-007 (H7-101/H7-102/H7-104-H7-107):
+identity folding also maps cross-script homoglyphs (Cyrillic/Greek/
+Armenian/Cherokee lookalikes) to their Latin identity, for ids and
+for JSON/CSV keys alike -- ``skill_a`` vs ``skill_\u0430`` and
+``status`` beside ``statu\u0455`` are one identity, never two.
+Shadow-field names are normalised (camelCase/kebab/space to
+snake_case) before comparison, so ``totalRecords``/``meanScore``
+meta claims contradicting the records beside them FAIL like their
+snake_case twins. Shadow datasets are matched case-insensitively
+(``nodes.JSON`` beside ``nodes.csv``). An oversized CSV field is a
+clean FAIL, never a ``csv.Error`` crash.
+
 External anchor (H4201/H4208/H4610): a self-attested manifest or
 SHA256SUMS can never prove its own authenticity offline -- an
 invented 40-hex SHA is indistinguishable from a real one. The honest
@@ -76,6 +88,96 @@ EXTENSIONS = (".csv", ".jsonl", ".json")
 TRUE_VALUES = {"true", "yes", "y", "1"}
 FALSE_VALUES = {"false", "no", "n", "0"}
 
+# H7-101/H7-102/H7-107: cross-script homoglyphs. NFKC+casefold do
+# not map Cyrillic/Greek/Armenian/Cherokee lookalikes to Latin, so
+# "skill_a" and "skill_\u0430" (Cyrillic a) audited as two skills
+# and a JSON key "statu\u0455" beside "status" was not ambiguous.
+# Identity folding maps each lookalike to the Latin letter it
+# impersonates; ids/keys differing only by such a substitution are
+# one identity. (A genuinely non-Latin id only collides when another
+# id folds to the same key -- exactly the ambiguity being caught.)
+_CONFUSABLES = {
+    # Cyrillic lower/upper lookalikes
+    "\u0430": "a", "\u0435": "e", "\u043e": "o", "\u0440": "p",
+    "\u0441": "c", "\u0445": "x", "\u0443": "y", "\u0456": "i",
+    "\u0458": "j", "\u0455": "s", "\u04bb": "h", "\u0501": "d",
+    "\u051d": "w", "\u043a": "k", "\u043c": "m", "\u043d": "h",
+    "\u0442": "t", "\u0432": "b", "\u0433": "r", "\u043f": "n",
+    "\u0410": "A", "\u0412": "B", "\u0415": "E", "\u041a": "K",
+    "\u041c": "M", "\u041d": "H", "\u041e": "O", "\u0420": "P",
+    "\u0421": "C", "\u0422": "T", "\u0425": "X", "\u0406": "I",
+    "\u0408": "J", "\u0405": "S", "\u04ba": "H", "\u0500": "D",
+    "\u051c": "W",
+    # Greek lookalikes
+    "\u03b1": "a", "\u03b5": "e", "\u03b9": "i", "\u03ba": "k",
+    "\u03bd": "v", "\u03bf": "o", "\u03c1": "p", "\u03c4": "t",
+    "\u03c5": "u", "\u03c7": "x", "\u03c9": "w", "\u03f2": "c",
+    "\u0391": "A", "\u0392": "B", "\u0395": "E", "\u0397": "H",
+    "\u0399": "I", "\u039a": "K", "\u039c": "M", "\u039d": "N",
+    "\u039f": "O", "\u03a1": "P", "\u03a4": "T", "\u03a5": "Y",
+    "\u03a7": "X", "\u0396": "Z",
+    # Armenian lookalikes
+    "\u0561": "a", "\u0565": "e", "\u056b": "i", "\u0578": "n",
+    "\u057d": "u", "\u0581": "g", "\u0585": "o", "\u0575": "j",
+    "\u0580": "r", "\u0555": "O",
+    # Cherokee lookalikes
+    "\u13a5": "i", "\u13aa": "A", "\u13a0": "D", "\u13b7": "H",
+    "\u13c0": "G", "\u13de": "S", "\u13f4": "B",
+    # Latin-extended / IPA lookalikes
+    "\u0251": "a", "\u0261": "g", "\u0269": "i", "\u029f": "L",
+    "\u0274": "N", "\u1d0f": "o", "\u1d18": "P", "\u0280": "R",
+    "\u0196": "I", "\u0131": "i", "\u017f": "s", "\u0192": "f",
+    "\u2113": "l",
+}
+_CONFUSABLE_TABLE = {ord(k): v for k, v in _CONFUSABLES.items()}
+
+
+def fold_confusables(text):
+    """Map cross-script homoglyphs to their Latin identity."""
+    return str(text).translate(_CONFUSABLE_TABLE)
+
+
+def normalize_key_name(name):
+    """Canonical field-name form for shadow/alias comparison.
+
+    H7-105/H7-206: ``totalRecords``, ``total-records`` and
+    ``total_records`` are one field name wearing three spellings;
+    comparing only the snake_case spelling lets camelCase shadow
+    claims ride beside honest records. NFKC + confusable folding
+    also makes ``statu\u0455`` the key ``status`` (H7-107).
+    """
+    text = unicodedata.normalize("NFKC", str(name))
+    text = fold_confusables(text)
+    text = "".join(ch for ch in text if ch not in _FORMAT_CHARS)
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", text)
+    text = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", "_", text)
+    text = re.sub(r"[\s\-./]+", "_", text.strip())
+    return re.sub(r"_+", "_", text).strip("_").casefold()
+
+
+def has_control_chars(value):
+    """True when *value* carries C0/DEL control characters."""
+    return any(ord(ch) < 32 or ord(ch) == 127 for ch in str(value))
+
+
+def control_id_anomaly(label, value):
+    """Anomaly string for an id carrying control/format chars.
+
+    H7-601-H7-603: a mission/toolkit/skill id embedding a newline
+    plus a fake ``# AUDIT RESULTS`` heading is report injection,
+    not auditable evidence (graph/security ids already rejected
+    this; the other domains did not). Returns None when clean.
+    """
+    if has_control_chars(value):
+        return (f"{label} id contains control character(s): "
+                f"{str(value)!r}; newline/heading injection in an "
+                "id is not auditable evidence")
+    if has_format_chars(value):
+        return (f"{label} id contains invisible format "
+                f"character(s): {str(value)!r}; zero-width "
+                "characters in an id are not auditable evidence")
+    return None
+
 
 class DuplicateJSONKeyError(ValueError):
     """A JSON object repeats a key (exact or case-variant).
@@ -91,7 +193,7 @@ class DuplicateJSONKeyError(ValueError):
 def _strict_object(pairs):
     seen = {}
     for key, value in pairs:
-        folded = str(key).strip().lower()
+        folded = normalize_key_name(key)
         if folded in seen:
             raise DuplicateJSONKeyError(
                 f"duplicate JSON key {key!r} "
@@ -163,6 +265,20 @@ def find_dataset_file(domain_path, stems):
             candidate = domain_path / f"{stem}{ext}"
             if candidate.is_file():
                 return candidate
+    # H7-106 kin: on a case-insensitive filesystem "nodes.JSON" IS
+    # the nodes dataset; when it is the only spelling present it is
+    # read (and audited), never treated as missing evidence.
+    try:
+        entries = sorted(domain_path.iterdir())
+    except OSError:
+        return None
+    for stem in stems:
+        for ext in EXTENSIONS:
+            for entry in entries:
+                if entry.suffix.lower() == ext and \
+                        fold_id(entry.stem) == fold_id(stem) and \
+                        entry.is_file():
+                    return entry
     return None
 
 
@@ -190,11 +306,22 @@ def read_records(path):
         # embedded newline (H4609); splitlines would shred the row
         # and hide the control character from the audits.
         reader = csv.DictReader(io.StringIO(text))
-        if reader.fieldnames is None:
+        try:
+            fieldnames = reader.fieldnames
+            # Materialise inside the try: DictReader reads lazily,
+            # and an oversized field (H7-104: 200k chars) or a NUL
+            # byte raises csv.Error mid-iteration. Unreadable
+            # evidence is a clean FAIL, never a crash.
+            rows = list(reader) if fieldnames is not None else []
+        except csv.Error as exc:
+            return [], [f"{path}: unreadable CSV ({exc}); "
+                        "malformed or oversized field is not "
+                        "auditable evidence"]
+        if fieldnames is None:
             return [], [f"empty CSV file {path}"]
         # H3605: field lookup is case-insensitive, so a repeated
         # header (id,id or Id,id) silently overwrites a column.
-        folded = [str(h).strip().lower() for h in reader.fieldnames]
+        folded = [normalize_key_name(h) for h in fieldnames]
         duplicates = sorted({h for h in folded if folded.count(h) > 1})
         if duplicates:
             errors.append(
@@ -203,7 +330,7 @@ def read_records(path):
                 + "; later column would silently overwrite the first")
         if any(not h for h in folded):
             errors.append(f"{path}: CSV header has an empty column name")
-        for line_no, row in enumerate(reader, start=2):
+        for line_no, row in enumerate(rows, start=2):
             if row is None or all(
                     v in (None, "") for k, v in row.items()
                     if k is not None) and not row.get(None):
@@ -215,7 +342,7 @@ def read_records(path):
             if row.get(None):
                 errors.append(
                     f"{path}:{line_no}: row has extra column(s) beyond "
-                    f"the {len(reader.fieldnames)}-column header: "
+                    f"the {len(fieldnames)}-column header: "
                     f"{row[None]!r}; extra data must not be dropped")
                 continue
             if any(v is None for v in row.values()):
@@ -254,8 +381,10 @@ def read_records(path):
         except json.JSONDecodeError as exc:
             return [], [f"{path}: invalid JSON ({exc.msg})"]
         if isinstance(value, dict):
-            containers = [key for key in ("records", "items", "data")
-                          if isinstance(value.get(key), list)]
+            containers = [key for key in value
+                          if normalize_key_name(key) in
+                          ("records", "items", "data")
+                          and isinstance(value.get(key), list)]
             if containers:
                 chosen = value[containers[0]]
                 # H4603: a second container key with different
@@ -308,7 +437,7 @@ def _canonical_records(records):
     canonical = []
     for record in records:
         canonical.append(tuple(sorted(
-            (str(k).strip().lower(),
+            (normalize_key_name(k),
              "" if v is None else str(v).strip().lower())
             for k, v in record.items())))
     return canonical
@@ -329,7 +458,7 @@ def _meta_block_errors(block, label, records, path):
     if not isinstance(block, dict):
         return errors
     for key, declared in block.items():
-        folded = str(key).strip().lower()
+        folded = normalize_key_name(key)
         number = parse_number(declared)
         if number is None or not math.isfinite(number):
             continue
@@ -365,7 +494,7 @@ def _container_sibling_errors(container, chosen, containers, path):
     for key, sibling in container.items():
         if key in containers:
             continue
-        folded = str(key).strip().lower()
+        folded = normalize_key_name(key)
         if isinstance(sibling, list) and sibling and all(
                 isinstance(item, dict) for item in sibling):
             if _canonical_records(sibling) != \
@@ -377,10 +506,14 @@ def _container_sibling_errors(container, chosen, containers, path):
                     f"beside {containers[0]!r} ({len(chosen)} "
                     "records); two datasets in one file, only one "
                     "would be audited")
-        elif folded in _META_KEYS:
+        elif isinstance(sibling, dict):
+            # H7-105: meta/summary blocks under any name (and with
+            # camelCase keys inside) are aggregate claims about
+            # the records beside them.
             errors.extend(_meta_block_errors(
                 sibling, key, records, path))
-        elif folded in _META_TOTAL_KEYS:
+        elif folded in _META_TOTAL_KEYS or \
+                folded in _META_MEAN_KEYS:
             errors.extend(_meta_block_errors(
                 {key: sibling}, "container", records, path))
     return errors
@@ -421,11 +554,29 @@ def load_domain(release_dir, domain, stems):
     # records mean the release carries two contradictory datasets
     # and the auditor read only the convenient one.
     if domain_path.is_dir():
-        for stem in stems:
-            for ext in EXTENSIONS:
-                shadow = domain_path / f"{stem}{ext}"
-                if shadow == path or not shadow.is_file():
-                    continue
+        stems_folded = {fold_id(stem) for stem in stems}
+        try:
+            entries = sorted(domain_path.iterdir())
+        except OSError:
+            entries = []
+        for shadow in entries:
+            # H7-106: "nodes.JSON" (uppercase extension) and
+            # "Nodes.csv" are the same dataset name to any
+            # case-insensitive consumer; a contradictory file
+            # under such a spelling is a shadow dataset, never
+            # silently ignored because the auditor globbed only
+            # lowercase extensions.
+            if shadow == path or \
+                    shadow.suffix.lower() not in EXTENSIONS or \
+                    fold_id(shadow.stem) not in stems_folded:
+                continue
+            if not shadow.is_file():
+                errors = errors + [
+                    f"shadow dataset {domain}/{shadow.name} beside "
+                    f"{domain}/{path.name} is not a regular file; "
+                    "unreadable shadow evidence"]
+                continue
+            if True:
                 if _outside(shadow):
                     errors = errors + [
                         f"shadow dataset {domain}/{shadow.name} "
@@ -453,9 +604,9 @@ def load_domain(release_dir, domain, stems):
 
 def field(record, *names, default=None):
     """First non-empty value among *names* (case-insensitive keys)."""
-    lowered = {str(k).strip().lower(): v for k, v in record.items()}
+    lowered = {normalize_key_name(k): v for k, v in record.items()}
     for name in names:
-        value = lowered.get(name.lower())
+        value = lowered.get(normalize_key_name(name))
         if value is not None and str(value).strip() != "":
             return value
     return default
@@ -520,6 +671,24 @@ def canonical_digest(payload):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _reference_core(reference):
+    """Digest core of an anchor reference, scheme prefix stripped.
+
+    H7-207: ``sha256:<own digest>`` points at itself exactly like
+    the bare digest does; a scheme/label prefix
+    (``sha256:``, ``digest=`` ...) does not launder self-reference
+    into external publication.
+    """
+    text = str(reference).strip().strip("<>[]()\"'").lower()
+    while True:
+        stripped = re.sub(
+            r"^(?:sha-?256|sha-?512|sha-?1|digest|hash|anchor|"
+            r"reference|ref)[:=/\s-]+", "", text)
+        if stripped == text:
+            return text.strip("/. ")
+        text = stripped
+
+
 def validate_external_anchor(anchor, expected_digest,
                              forbidden_references=()):
     """Validate an ``external_anchor`` declaration.
@@ -544,14 +713,14 @@ def validate_external_anchor(anchor, expected_digest,
         problems.append(
             "external_anchor.reference is missing or too short to "
             f"identify an external publication: {reference!r}")
-    elif reference.strip().lower() in {
-            str(r).strip().lower() for r in forbidden_references}:
+    elif _reference_core(reference) in {
+            _reference_core(r) for r in forbidden_references}:
         problems.append(
             "external_anchor.reference merely repeats a claimed "
             "commit SHA; an anchor must point outside the claim")
-    elif reference.strip().lower() in {
-            str(anchor.get("digest_sha256", "")).strip().lower(),
-            str(expected_digest or "").strip().lower()} - {""}:
+    elif _reference_core(reference) in {
+            _reference_core(anchor.get("digest_sha256", "")),
+            _reference_core(expected_digest or "")} - {""}:
         # H6210: a reference equal to the digest it anchors points
         # at the claim itself; self-reference is not publication.
         problems.append(
@@ -593,12 +762,15 @@ def fold_id(value):
 
     Whitespace-collapsed and case-folded (H5605/H5606), NFKC
     compatibility-normalised so fullwidth/ligature variants fold to
-    their ASCII identity (H6208: ``Ｆ1`` is ``F1``), and stripped
-    of zero-width/format characters (H6209: ``F<ZWSP>1`` is ``F1``).
+    their ASCII identity (H6208: ``Ｆ1`` is ``F1``), stripped
+    of zero-width/format characters (H6209: ``F<ZWSP>1`` is ``F1``),
+    and cross-script homoglyphs fold to their Latin identity
+    (H7-101/H7-102: Cyrillic ``\u0410`` is ``A``).
     Ids that fold to the same key are one identity; see
     :func:`case_variant_groups`.
     """
     text = unicodedata.normalize("NFKC", str(value))
+    text = fold_confusables(text)
     text = "".join(ch for ch in text if ch not in _FORMAT_CHARS)
     return " ".join(text.split()).casefold()
 

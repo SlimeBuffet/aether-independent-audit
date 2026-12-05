@@ -66,11 +66,15 @@ from collections import Counter
 from pathlib import Path
 
 try:
-    from ._common import (case_variant_groups, field, fold_id,
-                          load_domain, parse_count, rate, result)
+    from ._common import (case_variant_groups, control_id_anomaly,
+                          field, fold_id, load_domain,
+                          normalize_key_name, parse_count, rate,
+                          result)
 except ImportError:  # pragma: no cover
-    from _common import (case_variant_groups, field, fold_id,
-                         load_domain, parse_count, rate, result)
+    from _common import (case_variant_groups, control_id_anomaly,
+                         field, fold_id, load_domain,
+                         normalize_key_name, parse_count, rate,
+                         result)
 
 PASSED = {"pass", "passed", "ok", "success", "succeeded", "green"}
 FAILED = {"fail", "failed", "error", "failure", "red"}
@@ -120,6 +124,11 @@ def audit_toolkits(release_dir):
             anomalies.append(f"toolkit record #{index} has no id/name")
         else:
             toolkit_ids.append(str(toolkit_id))
+            # H7-602: newline+heading in a toolkit id is report
+            # injection, like graph/security ids.
+            control = control_id_anomaly("toolkit", toolkit_id)
+            if control:
+                anomalies.append(control)
     duplicate_ids = sorted(i for i, c in Counter(toolkit_ids).items() if c > 1)
     for toolkit_id in duplicate_ids:
         anomalies.append(f"duplicate toolkit id: {toolkit_id}")
@@ -140,32 +149,46 @@ def audit_toolkits(release_dir):
     aggregate_sources = []
     aggregate_rows = []
     for index, test in enumerate(tests):
-        granularity = str(test.get("granularity", "") or "") \
-            .strip().lower().replace(" ", "_").replace("-", "_")
+        granularity = str(field(test, "granularity", default="")
+                          or "").strip().lower() \
+            .replace(" ", "_").replace("-", "_")
+        normalised_keys = {normalize_key_name(k): v
+                           for k, v in test.items()}
         # H6604: tests_run/tests_passed are aggregate-record
         # fields; a row carrying them is an aggregate claim
         # whatever granularity label it wears ("aggregated", or
         # even "case"). Counting it as one passed case would let
         # a 100/100 claim ride on a handful of per-case rows.
-        aggregate_shaped = "tests_run" in test and \
-            "tests_passed" in test
+        # H7-108: ANY aggregate count field (tests_run alone,
+        # without tests_passed, camelCase included) makes the row
+        # an aggregate claim; requiring both fields let a
+        # granularity=case row carrying tests_run=100 count as
+        # one passed case.
+        aggregate_shaped = any(
+            key in normalised_keys for key in (
+                "tests_run", "tests_passed", "tests_failed",
+                "tests_skipped", "tests_total", "total_tests"))
         if granularity in AGGREGATE_GRANULARITIES or \
                 aggregate_shaped:
             if aggregate_shaped and \
                     granularity not in AGGREGATE_GRANULARITIES:
                 anomalies.append(
                     f"test result row #{index} carries aggregate "
-                    "counts tests_run/tests_passed but granularity="
+                    "counts (tests_run/tests_passed) but "
+                    "granularity="
                     f"{test.get('granularity')!r}; aggregate rows "
                     "must be labelled aggregate, not disguised as "
                     "per-case rows")
-            run = parse_count(test.get("tests_run"))
-            ok = parse_count(test.get("tests_passed"))
+            run = parse_count(normalised_keys.get("tests_run"))
+            ok = parse_count(normalised_keys.get("tests_passed"))
             if run is None or ok is None or ok > run:
                 anomalies.append(
                     f"aggregate test row #{index} has invalid counts: "
-                    f"tests_run={test.get('tests_run')!r} "
-                    f"tests_passed={test.get('tests_passed')!r}")
+                    f"tests_run={normalised_keys.get('tests_run')!r} "
+                    "tests_passed="
+                    f"{normalised_keys.get('tests_passed')!r}; "
+                    "aggregate row disguised as a per-case row "
+                    "is not per-case evidence")
                 continue
             # H5607: an aggregate claim must say what it covers.
             scope_raw = test.get("scope")
@@ -342,9 +365,13 @@ def audit_toolkits(release_dir):
                 f"toolkit {toolkit_id} has {bucket['skipped']} "
                 "SKIPPED case(s) and no executed case; PASS without "
                 "execution is not evidence (PARTIAL, not PASS)")
-        elif bucket["skipped"] > executed > 0:
+        elif bucket["skipped"] >= executed > 0:
+            # H7-109: 1 PASS + 1 SKIPPED (completion 50%) is not
+            # a PASS either; skipped equalling executed is the
+            # same minority-completion claim as a skipped
+            # majority, one case earlier.
             anomalies.append(
-                f"toolkit {toolkit_id} skipped majority: "
+                f"toolkit {toolkit_id} skipped majority/equality: "
                 f"{bucket['skipped']} skipped vs {executed} "
                 f"executed (completion_rate="
                 f"{bucket['completion_rate']}); low completion is "
@@ -356,7 +383,7 @@ def audit_toolkits(release_dir):
             bucket["evidence_status"] = "FAIL"
         elif bucket["not_run"] or bucket["unknown"] \
                 or not bucket["passed"] \
-                or bucket["skipped"] > executed:
+                or bucket["skipped"] >= executed:
             # Invariant: not_run > 0 => evidence_status != PASS.
             # Likewise a skipped majority (incl. all-skipped).
             bucket["evidence_status"] = "PARTIAL"

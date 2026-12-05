@@ -36,6 +36,27 @@ INDEP_MENTION_RE = re.compile(
 )
 PASS_RE = re.compile(r"\b(PASS|LULUS|PASSED)\b", re.I)
 FAIL_RE = re.compile(r"\b(FAIL|GAGAL|FAILED|FAILURE)\b", re.I)
+# H7-110: "verifikasi independen tidak lulus" contains LULUS, and
+# checking PASS before negation classified a failed verification
+# as note-marked + acceptance true. A negated pass ("tidak/belum
+# lulus", "not passed", "failed to pass") is failure evidence,
+# never a pass mention; a negated fail ("tidak gagal") is
+# ambiguous and disqualifies the conservative flags without
+# counting as a pass. Intervening words are limited to auxiliaries
+# so "tidak ada keraguan, verifikasi lulus" is not negated.
+_AUX = (r"(?:\s+(?:pernah|sempat|juga|jadi|dinyatakan|terbukti|"
+        r"berhasil|akan|bisa|dapat|sama|sekali|yet|actually|really|"
+        r"officially|formally))*")
+NEGATED_PASS_RE = re.compile(
+    r"\b(?:tidak|belum|bukan|tak|nggak|enggak|not|never|no)\b"
+    + _AUX + r"\s+(?:pass|passed|lulus)\b"
+    r"|\b(?:pass|passed|lulus)\b\s+(?:tidak|belum|not)\b"
+    r"|\b(?:did|does|do|is|was|were|has|have)\s+not\s+"
+    r"(?:pass|passed)\b"
+    r"|\bfailed\s+to\s+pass\b", re.I)
+NEGATED_FAIL_RE = re.compile(
+    r"\b(?:tidak|belum|bukan|tak|nggak|enggak|not|never|no)\b"
+    + _AUX + r"\s+(?:fail|failed|failure|gagal)\b", re.I)
 
 
 def classify_note(text, status):
@@ -50,10 +71,16 @@ def classify_note(text, status):
     """
     text = text or ""
     mentioned = bool(INDEP_MENTION_RE.search(text))
-    has_pass = bool(PASS_RE.search(text))
-    has_fail = bool(FAIL_RE.search(text))
+    negated_pass = bool(NEGATED_PASS_RE.search(text))
+    negated_fail = bool(NEGATED_FAIL_RE.search(text))
+    # Judge pass/fail mentions only outside negated spans, so the
+    # LULUS inside "tidak lulus" cannot win over its negation.
+    cleaned = NEGATED_FAIL_RE.sub(
+        " ", NEGATED_PASS_RE.sub(" ", text))
+    has_pass = bool(PASS_RE.search(cleaned))
+    has_fail = bool(FAIL_RE.search(cleaned)) or negated_pass
 
-    if has_pass and not has_fail:
+    if has_pass and not has_fail and not negated_fail:
         acceptance = "true"
     elif has_fail and not has_pass:
         acceptance = "false"
@@ -64,7 +91,8 @@ def classify_note(text, status):
 
     # A failed re-grade can never count: any failure mention in the
     # note disqualifies the note-marked verification flag.
-    note_marked = bool(mentioned and status == "completed" and not has_fail)
+    note_marked = bool(mentioned and status == "completed"
+                       and not has_fail and not negated_fail)
 
     if note_marked:
         level = "note_marked_independent_verification"

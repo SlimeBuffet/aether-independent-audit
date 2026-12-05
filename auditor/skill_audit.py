@@ -78,11 +78,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
-    from ._common import (case_variant_groups, field, load_domain,
-                          parse_number, result)
+    from ._common import (case_variant_groups, control_id_anomaly,
+                          field, load_domain, parse_number, result)
 except ImportError:  # pragma: no cover
-    from _common import (case_variant_groups, field, load_domain,
-                         parse_number, result)
+    from _common import (case_variant_groups, control_id_anomaly,
+                         field, load_domain, parse_number, result)
 
 # Fixed reporting buckets over the 0-100 score scale.
 BUCKETS = ((0, 50), (50, 70), (70, 80), (80, 90), (90, 100))
@@ -247,10 +247,18 @@ def audit_skills(release_dir):
             anomalies.append(f"skill record #{index} has no id/name")
         else:
             ids.append(str(skill_id))
+            # H7-603: newline+heading in a skill id is report
+            # injection, like graph/security ids.
+            control = control_id_anomaly("skill", skill_id)
+            if control:
+                anomalies.append(control)
         event_id_raw = field(record, "event_id")
         event_id = str(event_id_raw) if event_id_raw is not None else ""
         if event_id:
             event_ids.append(event_id)
+            control = control_id_anomaly("skill event", event_id)
+            if control:
+                anomalies.append(control)
         # Timestamp validity is structural: check it for every record,
         # whatever its score or independence class. Keys are matched
         # case-insensitively like other fields, but an explicitly
@@ -370,7 +378,8 @@ def audit_skills(release_dir):
     variant_skill_ids = case_variant_groups(ids)
     for variants in variant_skill_ids:
         anomalies.append(
-            "case-variant/whitespace-variant skill id: "
+            "case-variant/whitespace-variant/homoglyph-variant "
+            "skill id (duplicate identity): "
             + ", ".join(repr(v) for v in variants)
             + "; ids differing only by case/whitespace are "
             "ambiguous evidence")

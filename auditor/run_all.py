@@ -58,6 +58,12 @@ omitted (without ``--strict`` the exit code remains 0 by design,
 but the summary shows the FAIL). ``--verify-hashes`` is still
 accepted for compatibility with documented commands.
 
+Blind holdout BLIND-HOLDOUT-007 (H7-208): a
+``provenance/manifest.json`` naming another release or a file
+count contradicting the release tree is shadow provenance and
+FAILs, even when SHA256SUMS covers it and the anchor is updated
+consistently.
+
 Blind holdout BLIND-HOLDOUT-006 (H6210/H6610): a provenance anchor
 whose ``external_anchor.reference`` merely repeats the SHA256SUMS
 digest it anchors points at itself, not outside the claim, and
@@ -85,6 +91,7 @@ from pathlib import Path
 if __package__ in (None, ""):  # run as a script: python auditor/run_all.py
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from auditor._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
+                                 normalize_key_name, parse_count,
                                  strict_json_loads,
                                  validate_external_anchor)
     from auditor.graph_audit import audit_graph
@@ -94,6 +101,7 @@ if __package__ in (None, ""):  # run as a script: python auditor/run_all.py
     from auditor.toolkit_audit import audit_toolkits
 else:  # run as a module: python -m auditor.run_all
     from ._common import (ANCHOR_STATUS_MISSING, ANCHOR_STATUS_OK,
+                          normalize_key_name, parse_count,
                           strict_json_loads, validate_external_anchor)
     from .graph_audit import audit_graph
     from .mission_audit import audit_missions
@@ -269,6 +277,63 @@ def verify_hashes(release_dir, root):
             f"SHA256SUMS covers {len(dataset_files) - len(uncovered)}/"
             f"{len(dataset_files)} release dataset files; uncovered: "
             + ", ".join(uncovered))
+    # H7-208: provenance/manifest.json is a second provenance
+    # claim inside the release. Covering it with SHA256SUMS and
+    # updating the anchor does not make a manifest naming another
+    # release (or 9999 files) consistent with this release; its
+    # release and file count are recomputed like every other
+    # claim. (The honest r7 manifest declares release=r7,
+    # files=40 = dataset files excluding SHA256SUMS.)
+    provenance_dir = release_dir / "provenance"
+    if provenance_dir.is_dir():
+        for entry in sorted(provenance_dir.iterdir()):
+            if entry.name.casefold() != "manifest.json" or \
+                    not entry.is_file():
+                continue
+            try:
+                doc = strict_json_loads(
+                    entry.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError) as exc:
+                anomalies.append(
+                    f"provenance/{entry.name} unreadable: {exc}; "
+                    "shadow provenance claim is not auditable")
+                continue
+            if not isinstance(doc, dict):
+                anomalies.append(
+                    f"provenance/{entry.name} is not a JSON "
+                    f"object: {doc!r}; shadow provenance claim")
+                continue
+            normalised_doc = {normalize_key_name(k): (k, v)
+                              for k, v in doc.items()}
+            if "release" in normalised_doc:
+                declared_release = normalised_doc["release"][1]
+                if declared_release != release_dir.name:
+                    anomalies.append(
+                        f"provenance/{entry.name} release="
+                        f"{declared_release!r} != audited release "
+                        f"{release_dir.name!r}; shadow provenance "
+                        "manifest from another release, however "
+                        "consistently covered by SHA256SUMS")
+            for key in ("files", "file_count", "files_count",
+                        "total_files", "total_file_count"):
+                if key not in normalised_doc:
+                    continue
+                raw_key, raw_value = normalised_doc[key]
+                declared = parse_count(raw_value)
+                plausible = {len(dataset_files), len(covered),
+                             len(dataset_files) + 1}
+                if declared is None:
+                    anomalies.append(
+                        f"provenance/{entry.name} {raw_key} is "
+                        f"not a valid count: {raw_value!r}; "
+                        "malformed shadow provenance claim")
+                elif declared not in plausible:
+                    anomalies.append(
+                        f"provenance/{entry.name} {raw_key}="
+                        f"{declared} contradicts the recomputed "
+                        f"{len(dataset_files)} release dataset "
+                        "files; shadow provenance manifest must "
+                        "not ride on honest sums")
     # H4610: regenerated sums over a tampered dataset verify
     # perfectly; without an external anchor binding the sums digest,
     # provenance is self-attested and never PASSes in full.
