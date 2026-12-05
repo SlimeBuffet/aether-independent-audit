@@ -1,0 +1,8 @@
+{
+  "release": "2026-12-06-r8",
+  "generated_at": "2026-12-05T22:52:49.991515+00:00",
+  "files": 42,
+  "algorithm": "sha256",
+  "external_anchor_status": "TIDAK ADA anchor.json/jangkar eksternal: provenance self-attested, Evidence integrity FAIL disengaja",
+  "note": "setiap berkas r8 kecuali SHA256SUMS itu sendiri; dataset dibawa dari r7 + 2 ringkasan quality baru + scan/provenance segar"
+}
