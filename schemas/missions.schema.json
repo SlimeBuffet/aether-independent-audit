@@ -1,1 +1,106 @@
-{"$id":"schemas/missions.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":true,"description":"One record from missions/missions.* (CSV, JSONL, or JSON). Every started mission is one record; unknown outcomes stay in every rate denominator.","properties":{"autonomous":{"description":"Whether the mission completed without human intervention.","type":["boolean","string"]},"id":{"description":"Unique mission identifier.","type":["string","number"]},"intervention_count":{"description":"Number of human interventions, zero or more.","type":["integer","string"]},"retry_count":{"description":"Number of retries, zero or more.","type":["integer","string"]},"status":{"description":"Resolved outcomes are completed/failed; anything else is treated as unknown and reported as an unresolved anomaly.","enum":["completed","failed","unknown"],"type":"string"},"verified_success":{"description":"Whether success was independently verified (string true/false accepted for CSV).","type":["boolean","string"]}},"required":["id","status","verified_success","autonomous","intervention_count","retry_count"],"title":"Mission outcome record","type":"object"}
+{
+  "$id": "schemas/missions.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "description": "One record from missions/missions.* Released r2 columns: mission_id, final_status, human_intervention. Synthetic-fixture aliases id/status/autonomous/intervention_count also accepted. Every started mission is one record; unknown outcomes stay in every rate denominator.",
+  "properties": {
+    "autonomous": {
+      "description": "Whether the mission completed without human intervention.",
+      "type": [
+        "boolean",
+        "string"
+      ]
+    },
+    "id": {
+      "description": "Unique mission identifier.",
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "intervention_count": {
+      "description": "Number of human interventions, zero or more.",
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "retry_count": {
+      "description": "Number of retries, zero or more.",
+      "type": [
+        "integer",
+        "string"
+      ]
+    },
+    "status": {
+      "description": "Resolved outcomes are completed/failed; anything else is treated as unknown and reported as an unresolved anomaly.",
+      "enum": [
+        "completed",
+        "failed",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "note_marked_independent_verification": {
+      "description": "Note mentions independent verification with no recorded failure (string true/false for CSV). Proves a mention only; never report as verified success. Legacy r1 name verified_success accepted on input.",
+      "type": [
+        "boolean",
+        "string"
+      ]
+    },
+    "attempt_id": {
+      "description": "Attempt identifier, or 'unknown' for historical missions.",
+      "type": "string"
+    },
+    "acceptance_criteria_ref": {
+      "description": "Pre-registered acceptance criteria reference, or 'unknown'.",
+      "type": "string"
+    },
+    "acceptance_test_passed": {
+      "description": "true only for explicit PASS without FAIL; false only for explicit FAIL without PASS; otherwise unknown.",
+      "enum": [
+        "true",
+        "false",
+        "unknown"
+      ],
+      "type": "string"
+    },
+    "verification_level": {
+      "enum": [
+        "note_marked_independent_verification",
+        "self_reported",
+        "unknown"
+      ],
+      "type": "string"
+    }
+  },
+  "title": "Mission outcome record",
+  "type": "object",
+  "anyOf": [
+    {
+      "required": [
+        "mission_id",
+        "final_status",
+        "note_marked_independent_verification",
+        "human_intervention",
+        "retry_count",
+        "attempt_id",
+        "acceptance_criteria_ref",
+        "acceptance_test_passed"
+      ]
+    },
+    {
+      "required": [
+        "id",
+        "status",
+        "note_marked_independent_verification",
+        "autonomous",
+        "intervention_count",
+        "retry_count",
+        "attempt_id",
+        "acceptance_criteria_ref",
+        "acceptance_test_passed"
+      ]
+    }
+  ]
+}

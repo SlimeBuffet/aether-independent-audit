@@ -1,1 +1,67 @@
-{"$id":"schemas/skills.schema.json","$schema":"https://json-schema.org/draft/2020-12/schema","additionalProperties":true,"description":"One record from skills/skills.* (CSV, JSONL, or JSON). The auditor recomputes descriptive statistics; a score is a recorded value, not an endorsement.","properties":{"domain":{"type":"string"},"id":{"description":"Unique skill identifier.","type":["string","number"]},"name":{"type":"string"},"score":{"description":"Recorded score on a 0-100 scale (string form accepted for CSV).","type":["number","string"]}},"required":["id","score"],"title":"Skill score record","type":"object"}
+{
+  "$id": "schemas/skills.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": true,
+  "description": "One record from skills/skills.* (CSV, JSONL, or JSON). The auditor recomputes descriptive statistics; a score is a recorded value, not an endorsement.",
+  "properties": {
+    "domain": {
+      "type": "string"
+    },
+    "id": {
+      "description": "Unique skill identifier.",
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "score": {
+      "description": "Recorded score on a 0-100 scale (string form accepted for CSV).",
+      "type": [
+        "number",
+        "string"
+      ]
+    },
+    "event_kind": {
+      "description": "Independence class of the re-grade event. Independent and non-independent events are never combined into one mean.",
+      "enum": [
+        "independent_regrade",
+        "independent_regrade_sample",
+        "team_internal_regrade",
+        "self_adversarial_regrade",
+        "provisional_self_regrade"
+      ],
+      "type": "string"
+    },
+    "event_id": {
+      "type": "string"
+    },
+    "grader_id": {
+      "type": "string"
+    },
+    "rubric_version": {
+      "description": "Rubric version, or 'unknown' when not recorded.",
+      "type": "string"
+    }
+  },
+  "title": "Skill score record",
+  "type": "object",
+  "anyOf": [
+    {
+      "required": [
+        "skill_id",
+        "score",
+        "event_kind"
+      ]
+    },
+    {
+      "required": [
+        "id",
+        "score",
+        "event_kind"
+      ]
+    }
+  ]
+}
