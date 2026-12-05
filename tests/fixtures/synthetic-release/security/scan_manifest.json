@@ -10,5 +10,10 @@
   "files_scanned_by_repo": {
     "synthetic": 2
   },
-  "scanned_at": "2026-12-01T00:00:00+00:00"
+  "scanned_at": "2026-12-01T00:00:00+00:00",
+  "external_anchor": {
+    "type": "published-hash",
+    "reference": "synthetic-external-anchor-reference",
+    "digest_sha256": "8cde2305e4a220112e8cc17345eda0e33031dda72e962069155b2e7263ea1c71"
+  }
 }
