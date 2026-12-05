@@ -1,5 +1,5 @@
-id,status,verified_success,autonomous,intervention_count,retry_count,dataset_label
-synthetic-mission-1,completed,true,true,0,0,SYNTHETIC
-synthetic-mission-2,completed,true,false,1,1,SYNTHETIC
-synthetic-mission-3,completed,false,true,0,2,SYNTHETIC
-synthetic-mission-4,failed,false,false,2,0,SYNTHETIC
+id,status,note_marked_independent_verification,autonomous,intervention_count,retry_count,attempt_id,acceptance_criteria_ref,acceptance_test_passed,verification_level,dataset_label
+synthetic-mission-1,completed,true,true,0,0,synthetic-mission-1:attempt-1,synthetic-criteria-1,true,note_marked_independent_verification,SYNTHETIC
+synthetic-mission-2,completed,true,false,1,1,synthetic-mission-2:attempt-1,synthetic-criteria-2,true,note_marked_independent_verification,SYNTHETIC
+synthetic-mission-3,completed,false,true,0,2,synthetic-mission-3:attempt-1,synthetic-criteria-3,true,self_reported,SYNTHETIC
+synthetic-mission-4,failed,false,false,2,0,synthetic-mission-4:attempt-1,synthetic-criteria-4,false,self_reported,SYNTHETIC
