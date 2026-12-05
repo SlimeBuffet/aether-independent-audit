@@ -1,0 +1,15 @@
+{
+  "invalid_combinations_tested": 10,
+  "result": "all exit 2 with clear message, 0 tracebacks",
+  "normal_path": "boundary-burst unchanged: fixed-window 200 vs token-bucket/GCRA 100, exit 0",
+  "tests": {
+    "run": 7,
+    "passed": 7,
+    "exit_code": 0
+  },
+  "old_tests_against_new_code": {
+    "run": 2,
+    "passed": 2
+  },
+  "regrade_after": "unknown (no independent re-grade after repair recorded)"
+}
