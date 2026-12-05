@@ -4,5 +4,6 @@
   "schema_version": "1.0",
   "files": 31,
   "sanitization": "anonymous ids, generic categories; no business data, credentials, or private decisions",
-  "method": "datasets generated from recorded queue/graph/reports; missing data marked unknown/missing, never fabricated"
+  "method": "datasets generated from recorded queue/graph/reports; missing data marked unknown/missing, never fabricated",
+  "note": "Root provenance is the r1 (2026-12-06) manifest, kept unchanged. Current release r2 manifest: datasets/releases/2026-12-06-r2/provenance/SHA256SUMS."
 }
