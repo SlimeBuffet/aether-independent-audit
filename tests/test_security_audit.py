@@ -24,7 +24,9 @@ def write_findings(root, body):
 def write_manifest(root, **overrides):
     manifest = {"release": Path(root).name, "scope": "synthetic",
                 "files_scanned": 2, "files_in_scope": 2,
-                "exclusions": [], "commit_shas": {"synthetic": "0" * 40}}
+                "exclusions": [], "commit_shas": {"synthetic": "0" * 40},
+                # H205: supporting evidence beyond self-attested totals.
+                "files_scanned_by_repo": {"synthetic": 2}}
     manifest.update(overrides)
     (Path(root) / "security" / "scan_manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8")
