@@ -1,1 +1,10 @@
-{"scope": "SYNTHETIC fixture", "files_scanned": 2, "files_in_scope": 2, "exclusions": []}
+{
+  "release": "synthetic-release",
+  "scope": "SYNTHETIC fixture",
+  "files_scanned": 2,
+  "files_in_scope": 2,
+  "exclusions": [],
+  "commit_shas": {
+    "synthetic": "0000000000000000000000000000000000000000"
+  }
+}
