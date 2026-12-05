@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-06-r6
+
+Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).
+Snapshot r1–r5 tidak diubah. Dataset dibawa dari r5 dan dinyatakan
+eksplisit di `RELEASE_NOTES.md` r6.
+
+- Perbaikan P0 evaluator: bug NOT_RUN auditor toolkit. Status `NOT_RUN`
+  eksplisit dan terhitung global + per-toolkit; invariant
+  `not_run > 0 => evidence_status PARTIAL` (bukan PASS); audit
+  keseluruhan FAIL selama kasus wajib belum dieksekusi.
+- `executed_case_pass_rate` (281/281 = 1.0) dan `completion_rate`
+  (281/284 = 0.989437) terpisah; verdict auditor konsisten
+  27 PASS / 3 PARTIAL (toolkit_004/022/030). Status tak dikenal
+  dihitung `unknown` dan tidak pernah PASS.
+- 3 tes negatif baru (`tests/test_toolkit_audit.py`); bukti di
+  `quality/not_run_fix.json`. Metrics r5 historis tidak diubah.
+- Scan segar 3 repo lokal 298/298 berkas (pola secret generik;
+  deny-term privat tidak dibuka), manifest r6 terpin commit SHA,
+  provenance SHA256SUMS 38 entri mencakup 39 berkas dataset.
+- Sisa FAIL jujur: Graph (4 orphan), Toolkit (3 NOT_RUN, S1-a
+  sebagian), Mission (field historis unknown), Security (12 temuan
+  terbuka S1=3/S2=6/S3=3); 25 anomali. M0, plafon 94, HOLD, E2.
+
 ## 2026-12-06-r5
 
 Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).

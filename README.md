@@ -5,7 +5,7 @@ value: find the evidence release it refers to, run the auditor against
 that release, and compare the recomputed metrics with the claim.
 
 ```bash
-python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r6 --verify-hashes --strict
 ```
 
 A `PASS` line means the defined checks succeeded on the released
@@ -41,24 +41,23 @@ Out of scope:
 
 ## Current evidence release
 
-The current evidence release is **2026-12-06-r5**, under
-`datasets/releases/2026-12-06-r5/`. Rilis bukti lokal tersanitasi
-(Bahasa Indonesia; tidak diterbitkan/dikirim). Graph, missions, dan
-skills dibawa dari r4 tanpa perubahan (dinyatakan di
-`RELEASE_NOTES.md` r5); snapshot r1–r4 tidak diubah. Baru di r5:
-bukti toolkit per kasus 284 baris (208 awal: 205 PASS, 3 NOT_RUN;
-76 suite bawaan baru untuk 5 toolkit yang sebelumnya tanpa tes:
-76/76 PASS; verdict 27 PASS / 3 PARTIAL dari 30 — S1-a sebagian,
-belum tertutup), 7 bug diperbaiki, threat review S0=0/S1=3/S2=6/S3=3
-semua terbuka (Security evidence FAIL, jujur), scanner diperkuat
-18/18 evasi terdeteksi dengan FP 0/24 tetapi leetspeak + sisipan
-acak masih lolos, mitigasi prompt injection blok DATA pada brief
-bot, challenge mutasi harness auditor 14/20 (70%) menjadi 20/20
-(100%) dengan suite 57 tes, auditor memvalidasi manifest (hitung
-ulang pohon dataset, jumlah per repo, daftar file), dan scan segar
-3 repo lokal terpin commit SHA. PASS berarti cek terdefinisi lulus
-pada record yang dirilis, bukan klaim kompetensi/keamanan/kebersihan;
-status program tetap M0, plafon 94, HOLD. If that directory is absent
+The current evidence release is **2026-12-06-r6**, under
+`datasets/releases/2026-12-06-r6/`. Rilis bukti lokal tersanitasi
+(Bahasa Indonesia; tidak diterbitkan/dikirim). Dataset dibawa dari
+r5 (dinyatakan di `RELEASE_NOTES.md` r6); snapshot r1–r5 tidak
+diubah. Perbaikan utama r6 (evaluator P0): bug NOT_RUN auditor
+toolkit — status `NOT_RUN` kini eksplisit dan terhitung global +
+per-toolkit, invariant `not_run > 0 => evidence_status PARTIAL`
+(bukan PASS), audit keseluruhan FAIL selama 3 kasus wajib belum
+dieksekusi, dan `executed_case_pass_rate` (281/281 = 1.0) terpisah
+dari `completion_rate` (281/284 = 0.989437) sehingga angka 100%
+tidak menutupi kasus belum jalan. Verdict auditor kini konsisten
+27 PASS / 3 PARTIAL. S1-a tetap sebagian; threat review
+S0=0/S1=3/S2=6/S3=3 semua terbuka (Security evidence FAIL, jujur);
+scan segar 3 repo lokal 298/298 berkas terpin commit SHA, pola
+generik saja. PASS berarti cek terdefinisi lulus pada record yang
+dirilis, bukan klaim kompetensi/keamanan/kebersihan; status program
+tetap M0, plafon 94, HOLD. If that directory is absent
 or incomplete in your copy, the auditor reports the missing evidence
 as `FAIL` with a count — that is the correct result for an incomplete
 copy, not an auditor error.
@@ -72,16 +71,16 @@ Requirements: Python 3.10 or newer. No third-party packages.
 python -m unittest discover -s tests -v
 
 # Audit the current evidence release, verifying file hashes
-python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r6 --verify-hashes --strict
 
-# Also write the full metrics report to reports/2026-12-06-r5/metrics.json
-python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict --write-report
+# Also write the full metrics report to reports/2026-12-06-r6/metrics.json
+python auditor/run_all.py --release 2026-12-06-r6 --verify-hashes --strict --write-report
 
 # List every missing item and unresolved anomaly
-python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict --verbose
+python auditor/run_all.py --release 2026-12-06-r6 --verify-hashes --strict --verbose
 ```
 
-Actual output for release 2026-12-06-r5 (honest FAILs remain:
+Actual output for release 2026-12-06-r6 (honest FAILs remain:
 graph orphans, 3 toolkit NOT_RUN cases, unrecorded historical
 mission fields, 12 open threat-review findings):
 
@@ -110,7 +109,7 @@ none are copied from a summary document.
 | --- | --- |
 | Graph | Node/edge counts, orphan nodes, duplicate node ids and edges, invalid references, self-loops |
 | Skills | Independent vs non-independent statistics separately; latest independent event per skill by `evaluated_at` (deduped, basis labelled); never one combined mean |
-| Toolkits | Per-case pass rate; aggregate rows per source, never summed; toolkits without per-case evidence are `UNKNOWN_NO_EVIDENCE` |
+| Toolkits | Per-case executed pass rate + completion rate separately; NOT_RUN explicit (`not_run > 0` => PARTIAL, never PASS); aggregate rows per source, never summed; no per-case evidence is `UNKNOWN_NO_EVIDENCE` |
 | Missions | Completion, note-marked independent verification, autonomous, intervention, and retry rates, each over missions started |
 | Security | Findings by severity/status, open findings, and scan coverage (files scanned / in scope, exclusions with reasons) |
 | Evidence | SHA-256 entries verified, mismatched, missing, or malformed |
@@ -166,7 +165,7 @@ and the scores themselves are reported, not endorsed.
 Note: the repository-root `provenance/` directory is the r1
 (2026-12-06) manifest, kept unchanged. The current release carries
 its own manifest at
-`datasets/releases/2026-12-06-r5/provenance/SHA256SUMS`.
+`datasets/releases/2026-12-06-r6/provenance/SHA256SUMS`.
 
 Each release is a fixed snapshot. `provenance/SHA256SUMS` lists the
 SHA-256 hash of every released file, with paths relative to the
@@ -199,6 +198,7 @@ place. See [AUDIT_POLICY.md](AUDIT_POLICY.md).
 | 2026-12-06 | 2026-12-06-r2 | Correction release after external evaluation (70/100): metric rename, separated skill statistics, unsummed toolkit aggregates, full security rescan. |
 | 2026-12-06 | 2026-12-06-r3 | Correction release after external evaluation of r2 (74/100): `evaluated_at`-based skill deduplication with explicit basis labelling (`file-order-labeled` while evaluation times are unrecorded), explicit mission-metric and Skill PASS definitions. |
 | 2026-12-06 | 2026-12-06-r4 | Correction release after external evaluation of r3 (76/100): security auditor validates `manifest.release` + per-repository `commit_shas` (stale manifest FAILs; r3 shipped the r2 manifest), fresh scan 178/178 files, 0 open findings, regression tests for stale/unpinned manifests. |
+| 2026-12-06 | 2026-12-06-r6 | Koreksi P0 evaluator: NOT_RUN eksplisit, invariant not_run>0 => PARTIAL, executed vs completion rate terpisah, 3 tes negatif, scan segar 298/298, dataset dibawa r5. |
 | 2026-12-06 | 2026-12-06-r5 | Rilis bukti lokal: toolkit per kasus 284 (208+76, 3 NOT_RUN, S1-a sebagian), 7 bug, threat review S1=3 terbuka, scanner 18/18 FP 0/24 residual leetspeak/sisipan, prompt-injection blok DATA, mutasi auditor 20/20 suite 57 tes, validasi manifest, scan segar 3 repo. |
 
 ## Security and disclosure
