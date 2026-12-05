@@ -1,0 +1,7 @@
+{
+  "release": "2026-12-06-r5",
+  "generated_at": "2026-12-05T20:57:35.519872+00:00",
+  "files": 37,
+  "algorithm": "sha256",
+  "note": "setiap berkas r5 kecuali SHA256SUMS itu sendiri; graph/missions/skills identik r4, toolkit/security/quality diperbarui"
+}
