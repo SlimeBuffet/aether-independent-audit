@@ -21,7 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from auditor._common import parse_count, parse_number  # noqa: E402
 from auditor.run_all import verify_hashes  # noqa: E402
-from auditor.security_audit import audit_security  # noqa: E402
+from auditor.security_audit import (audit_security,
+                                    manifest_anchor_digest)  # noqa: E402
 from auditor.skill_audit import audit_skills  # noqa: E402
 from auditor.toolkit_audit import audit_toolkits  # noqa: E402
 
@@ -40,6 +41,15 @@ def manifest(release, **overrides):
             "files_scanned": 2, "files_in_scope": 2, "exclusions": [],
             "files_scanned_by_repo": {"synthetic": 2}}
     data.update(overrides)
+    # H4201 (BLIND-HOLDOUT-004): honest controls declare an external
+    # anchor binding the claim; without one the manifest is
+    # self-attested and must not PASS. Tests attacking the anchor
+    # pass external_anchor explicitly (including None).
+    if "external_anchor" not in overrides:
+        data["external_anchor"] = {
+            "type": "published-hash",
+            "reference": "synthetic-external-anchor-reference",
+            "digest_sha256": manifest_anchor_digest(data)}
     return data
 
 
@@ -164,7 +174,17 @@ class Category2ManifestProvenance(unittest.TestCase):
             digests[rel] = hashlib.sha256(
                 path.read_bytes()).hexdigest()
         lines = [f"{digests[rel]}  {rel}" for rel in listed]
-        write(release, "provenance/SHA256SUMS", "\n".join(lines) + "\n")
+        sums = write(release, "provenance/SHA256SUMS",
+                     "\n".join(lines) + "\n")
+        # H4610: honest provenance declares an external anchor
+        # binding the sums digest; unanchored sums are self-attested.
+        write(release, "provenance/anchor.json", json.dumps({
+            "release": release.name,
+            "sha256sums_sha256": hashlib.sha256(
+                sums.read_bytes()).hexdigest(),
+            "external_anchor": {
+                "type": "published-hash",
+                "reference": "synthetic-external-anchor-reference"}}))
         return release
 
     def test_h203_partial_sha256sums_coverage_fails(self):

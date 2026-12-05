@@ -20,7 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from auditor._common import parse_count  # noqa: E402
 from auditor.mission_audit import audit_missions  # noqa: E402
 from auditor.run_all import verify_hashes  # noqa: E402
-from auditor.security_audit import audit_security  # noqa: E402
+from auditor.security_audit import (audit_security,
+                                    manifest_anchor_digest)  # noqa: E402
 from auditor.skill_audit import _distribution, audit_skills  # noqa: E402
 from auditor.toolkit_audit import audit_toolkits  # noqa: E402
 
@@ -41,6 +42,15 @@ def manifest(release, **overrides):
             "files_scanned": 2, "files_in_scope": 2, "exclusions": [],
             "files_scanned_by_repo": {"synthetic": 2}}
     data.update(overrides)
+    # H4201 (BLIND-HOLDOUT-004): honest controls declare an external
+    # anchor binding the claim; without one the manifest is
+    # self-attested and must not PASS. Tests attacking the anchor
+    # pass external_anchor explicitly (including None).
+    if "external_anchor" not in overrides:
+        data["external_anchor"] = {
+            "type": "published-hash",
+            "reference": "synthetic-external-anchor-reference",
+            "digest_sha256": manifest_anchor_digest(data)}
     return data
 
 
@@ -330,8 +340,12 @@ class Category6StatusAggregation(unittest.TestCase):
         self.assertEqual(result["status"], "PASS", result["anomalies"])
         self.assertEqual(result["metrics"]["per_case"]
                          ["completion_rate"], 1.0)
+        # H5607 (BLIND-HOLDOUT-005): an honest aggregate is
+        # corroborated by the per-case evidence beside it; the
+        # earlier 10/10 beside one case is now the unverifiable
+        # shape that must FAIL, so the control claims 1/1.
         rows = [{"granularity": "aggregate", "scope": "s",
-                 "tests_run": 10, "tests_passed": 10},
+                 "tests_run": 1, "tests_passed": 1},
                 case("PASS")]
         with tempfile.TemporaryDirectory() as tmp:
             result = toolkit_result(tmp, rows)

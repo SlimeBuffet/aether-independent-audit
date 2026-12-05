@@ -12,7 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from auditor.run_all import format_summary, run_audit  # noqa: E402
+from auditor.run_all import format_summary, run_audit
+from auditor.security_audit import manifest_anchor_digest  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "synthetic-release"
 RELEASE = "2026-12-06"
@@ -28,14 +29,25 @@ def install_fixture(root):
     manifest_path = target / "security" / "scan_manifest.json"
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest["release"] = RELEASE
+    # H4201/H4610: renaming the release rebinds its external anchors.
+    manifest["external_anchor"]["digest_sha256"] = \
+        manifest_anchor_digest(manifest)
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n",
                              encoding="utf-8")
     digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     sums = target / "provenance" / "SHA256SUMS"
     lines = [f"{digest}  security/scan_manifest.json"
              if line.endswith("security/scan_manifest.json") else line
-             for line in sums.read_text(encoding="utf-8").splitlines()]
+             for line in sums.read_text(
+                 encoding="utf-8").splitlines()]
     sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    anchor_path = target / "provenance" / "anchor.json"
+    anchor_doc = json.loads(anchor_path.read_text(encoding="utf-8"))
+    anchor_doc["release"] = RELEASE
+    anchor_doc["sha256sums_sha256"] = hashlib.sha256(
+        sums.read_bytes()).hexdigest()
+    anchor_path.write_text(json.dumps(anchor_doc, indent=2) + "\n",
+                           encoding="utf-8")
     return target
 
 

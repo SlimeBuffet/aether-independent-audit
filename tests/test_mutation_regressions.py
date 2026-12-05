@@ -17,7 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from auditor._common import parse_bool, parse_count  # noqa: E402
 from auditor.run_all import run_audit  # noqa: E402
-from auditor.security_audit import audit_security  # noqa: E402
+from auditor.security_audit import (audit_security,
+                                    manifest_anchor_digest)  # noqa: E402
 from auditor.skill_audit import audit_skills  # noqa: E402
 from auditor.toolkit_audit import audit_toolkits  # noqa: E402
 
@@ -35,6 +36,15 @@ def manifest(release, **overrides):
             "commit_shas": {"synthetic": "a" * 40},
             "files_scanned": 2, "files_in_scope": 2, "exclusions": []}
     data.update(overrides)
+    # H4201 (BLIND-HOLDOUT-004): honest controls declare an external
+    # anchor binding the claim; without one the manifest is
+    # self-attested and must not PASS. Tests attacking the anchor
+    # pass external_anchor explicitly (including None).
+    if "external_anchor" not in overrides:
+        data["external_anchor"] = {
+            "type": "published-hash",
+            "reference": "synthetic-external-anchor-reference",
+            "digest_sha256": manifest_anchor_digest(data)}
     return data
 
 

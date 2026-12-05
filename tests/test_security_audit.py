@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from auditor.security_audit import audit_security  # noqa: E402
+from auditor.security_audit import (audit_security,
+                                    manifest_anchor_digest)  # noqa: E402
 
 FIXTURE = Path(__file__).parent / "fixtures" / "synthetic-release"
 
@@ -32,6 +33,13 @@ def write_manifest(root, **overrides):
                 # H205: supporting evidence beyond self-attested totals.
                 "files_scanned_by_repo": {"synthetic": 2}}
     manifest.update(overrides)
+    # H4201: honest controls declare an external anchor (see
+    # test_holdout004_regressions for the anchor attacks).
+    if "external_anchor" not in overrides:
+        manifest["external_anchor"] = {
+            "type": "published-hash",
+            "reference": "synthetic-external-anchor-reference",
+            "digest_sha256": manifest_anchor_digest(manifest)}
     (Path(root) / "security" / "scan_manifest.json").write_text(
         json.dumps(manifest), encoding="utf-8")
 
