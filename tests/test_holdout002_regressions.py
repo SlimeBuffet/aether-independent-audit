@@ -285,9 +285,13 @@ class Category6StatusAggregation(unittest.TestCase):
                             for a in result["anomalies"]))
 
     def test_h2603_skipped_minority_still_passes(self):
-        # Released fixture shape: skipped == executed is not a
-        # majority and remains PASS (no false positive).
-        rows = [case("PASS", label="a"), case("SKIPPED", label="b")]
+        # Skipped minority (1 skipped vs 2 executed) remains PASS
+        # (no false positive). Skipped == executed (1+1) was the
+        # old fixture shape; BLIND-HOLDOUT-007 H7-109 superseded
+        # that pin: completion 50% is PARTIAL/FAIL, pinned in
+        # test_holdout007_regressions.
+        rows = [case("PASS", label="a"), case("PASS", label="b"),
+                case("SKIPPED", label="c")]
         with tempfile.TemporaryDirectory() as tmp:
             result = toolkit_result(tmp, rows)
         self.assertEqual(result["status"], "PASS", result["anomalies"])

@@ -29,7 +29,7 @@ class ToolkitAuditTests(unittest.TestCase):
         metrics = result["metrics"]
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(metrics["toolkit_count"], 2)
-        self.assertEqual(metrics["per_case"]["passed"], 3)
+        self.assertEqual(metrics["per_case"]["passed"], 4)
         self.assertEqual(metrics["per_case"]["skipped"], 1)
         self.assertEqual(metrics["per_case"]["pass_rate"], 1.0)
         self.assertEqual(metrics["toolkits_without_per_case_evidence"], [])

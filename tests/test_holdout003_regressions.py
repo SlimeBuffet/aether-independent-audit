@@ -92,6 +92,8 @@ class Category1MutationPins(unittest.TestCase):
                   json.dumps({"toolkit_id": "tk-1", "test": "a",
                               "status": "PASS"}) + "\n"
                   + json.dumps({"toolkit_id": "tk-1", "test": "b",
+                                "status": "PASS"}) + "\n"
+                  + json.dumps({"toolkit_id": "tk-1", "test": "c",
                                 "status": "xfail"}) + "\n")
             result = audit_toolkits(tmp)
         self.assertEqual(result["status"], "PASS", result["anomalies"])
