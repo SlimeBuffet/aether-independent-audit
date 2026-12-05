@@ -1,0 +1,3 @@
+source,target,type,dataset_label
+synthetic-node-a,synthetic-node-b,related_to,SYNTHETIC
+synthetic-node-b,synthetic-node-c,related_to,SYNTHETIC

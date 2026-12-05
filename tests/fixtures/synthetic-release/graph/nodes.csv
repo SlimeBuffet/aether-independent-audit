@@ -1,0 +1,4 @@
+id,type,label,dataset_label
+synthetic-node-a,concept,Synthetic node A,SYNTHETIC
+synthetic-node-b,concept,Synthetic node B,SYNTHETIC
+synthetic-node-c,concept,Synthetic node C,SYNTHETIC
