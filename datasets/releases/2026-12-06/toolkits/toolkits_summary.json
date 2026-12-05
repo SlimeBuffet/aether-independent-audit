@@ -1,0 +1,66 @@
+{
+  "total_toolkits_counted_from_disk": 30,
+  "definition": "installed skill folder with >=1 code file in scripts/, toolkit/ or tools/ (registry definition)",
+  "with_tests": 25,
+  "with_readme_in_toolkit_dir": 23,
+  "total_test_methods_counted_from_disk": 145,
+  "recorded_aggregate_test_runs": [
+    {
+      "granularity": "aggregate",
+      "scope": "toolkit wave, teams A-C bundled tests rerun by independent verifier",
+      "tests_run": 73,
+      "tests_passed": 73,
+      "source": "skill-toolkits verifier report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "toolkit wave, all 23 toolkits after adding team-D tests",
+      "tests_run": 102,
+      "tests_passed": 102,
+      "source": "skill-toolkits fix-2 report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "defect_001 toolkit after repair (incl. array-of-$ref fixtures)",
+      "tests_run": 13,
+      "tests_passed": 13,
+      "source": "skill-toolkits fix report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "defect_002 toolkit after repair (incl. zero/negative boundary cases)",
+      "tests_run": 7,
+      "tests_passed": 7,
+      "source": "skill-toolkits fix report"
+    },
+    {
+      "granularity": "aggregate",
+      "scope": "public package unit tests (see security/)",
+      "tests_run": 15,
+      "tests_passed": 15,
+      "source": "public-release test evidence"
+    }
+  ],
+  "recorded_pass_rate_toolkit_wave": "102/102 (aggregate, after repairs; see limitations)",
+  "toolkit_sample_regrade": {
+    "n_sampled": 8,
+    "scores": [
+      68,
+      78,
+      82,
+      86,
+      87,
+      88,
+      88,
+      90
+    ],
+    "mean_recorded_in_report": 83.4,
+    "note": "8 of 23 wave toolkits sampled by fresh grader with own inputs incl. failure cases; 6 advance, 2 failed gate (defect_001 score 68, defect_002 score 78); scores must not be extrapolated to unsampled toolkits (report's own warning)"
+  },
+  "limitations": [
+    "Per-case test results were not recorded in the reports; only aggregates exist, so test_results.jsonl contains aggregate rows only - no per-case rows were fabricated.",
+    "test_count_disk counts 'def test_' methods in bundled test files at generation time; it is a disk count, not a recorded run.",
+    "Registry snapshot recorded 30 toolkits / 25 with tests / 23 with README; disk recount at generation time is in this file and may differ as folders change.",
+    "Known open findings at last report: duplicate tool copy in two dirs for one skill, some tests living in scripts/ instead of tests/, research-licence evidence uneven across teams, 5 older toolkits without tests and 7 without README."
+  ]
+}
