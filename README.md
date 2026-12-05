@@ -5,7 +5,7 @@ value: find the evidence release it refers to, run the auditor against
 that release, and compare the recomputed metrics with the claim.
 
 ```bash
-python auditor/run_all.py --release 2026-12-06-r4 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict
 ```
 
 A `PASS` line means the defined checks succeeded on the released
@@ -41,37 +41,27 @@ Out of scope:
 
 ## Current evidence release
 
-The current evidence release is **2026-12-06-r4**, under
-`datasets/releases/2026-12-06-r4/`. It is a correction release: an
-external evaluator (70/100, then 74/100 for r2, 76/100 for r3) found
-that release 2026-12-06 labelled missions `verified_success` from
-note mentions alone, combined independent and non-independent skill
-re-grades into one mean, summed overlapping toolkit test aggregates
-(210/210), and reported a security PASS over a 14/16-file scan. r2
-renames the mission metric to
-`note_marked_independent_verification`, separates skill statistics,
-reports toolkit aggregates per source with per-toolkit evidence
-explicitly unknown, and rescans all files. r3 fixes skill
-deduplication: the latest independent event per skill is selected by
-recorded `evaluated_at` (ISO 8601; tie-break: larger `sequence`,
-then lexicographically largest `event_id`), and an invalid
-`evaluated_at` is an explicit `invalid_timestamp` anomaly excluded
-from deduplication. The historical events record no evaluation time,
-so every event carries `evaluated_at: "unknown"` plus `sequence`
-(dataset file order) and the deduplication basis is labelled
-`file-order-labeled (evaluated_at unknown)` -- no date is invented.
-r4 fixes the security evidence: the r3 release shipped the r2 scan
-manifest and still passed, so the auditor now validates
-`manifest.release` against the audited release and requires
-per-repository `commit_shas`; a stale or unpinned manifest FAILs.
-r4 carries a fresh scan of all three repositories (178/178 files,
-0 open findings) with release, scan time, commit SHAs, scope, and
-exclusion reasons recorded in its manifest. The r1, r2, and r3
-snapshots are unchanged; corrections are never edited into a
-released snapshot. If that directory is absent or incomplete in
-your copy, the auditor reports the missing evidence as `FAIL` with
-a count — that is the correct result for an incomplete copy, not an
-auditor error.
+The current evidence release is **2026-12-06-r5**, under
+`datasets/releases/2026-12-06-r5/`. Rilis bukti lokal tersanitasi
+(Bahasa Indonesia; tidak diterbitkan/dikirim). Graph, missions, dan
+skills dibawa dari r4 tanpa perubahan (dinyatakan di
+`RELEASE_NOTES.md` r5); snapshot r1–r4 tidak diubah. Baru di r5:
+bukti toolkit per kasus 284 baris (208 awal: 205 PASS, 3 NOT_RUN;
+76 suite bawaan baru untuk 5 toolkit yang sebelumnya tanpa tes:
+76/76 PASS; verdict 27 PASS / 3 PARTIAL dari 30 — S1-a sebagian,
+belum tertutup), 7 bug diperbaiki, threat review S0=0/S1=3/S2=6/S3=3
+semua terbuka (Security evidence FAIL, jujur), scanner diperkuat
+18/18 evasi terdeteksi dengan FP 0/24 tetapi leetspeak + sisipan
+acak masih lolos, mitigasi prompt injection blok DATA pada brief
+bot, challenge mutasi harness auditor 14/20 (70%) menjadi 20/20
+(100%) dengan suite 57 tes, auditor memvalidasi manifest (hitung
+ulang pohon dataset, jumlah per repo, daftar file), dan scan segar
+3 repo lokal terpin commit SHA. PASS berarti cek terdefinisi lulus
+pada record yang dirilis, bukan klaim kompetensi/keamanan/kebersihan;
+status program tetap M0, plafon 94, HOLD. If that directory is absent
+or incomplete in your copy, the auditor reports the missing evidence
+as `FAIL` with a count — that is the correct result for an incomplete
+copy, not an auditor error.
 
 ## Quick start
 
@@ -82,18 +72,18 @@ Requirements: Python 3.10 or newer. No third-party packages.
 python -m unittest discover -s tests -v
 
 # Audit the current evidence release, verifying file hashes
-python auditor/run_all.py --release 2026-12-06-r4 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict
 
-# Also write the full metrics report to reports/2026-12-06-r4/metrics.json
-python auditor/run_all.py --release 2026-12-06-r4 --verify-hashes --strict --write-report
+# Also write the full metrics report to reports/2026-12-06-r5/metrics.json
+python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict --write-report
 
 # List every missing item and unresolved anomaly
-python auditor/run_all.py --release 2026-12-06-r4 --verify-hashes --strict --verbose
+python auditor/run_all.py --release 2026-12-06-r5 --verify-hashes --strict --verbose
 ```
 
-Actual output for release 2026-12-06-r4 (honest FAILs remain:
-graph orphans, no per-case toolkit evidence, unrecorded historical
-mission fields):
+Actual output for release 2026-12-06-r5 (honest FAILs remain:
+graph orphans, 3 toolkit NOT_RUN cases, unrecorded historical
+mission fields, 12 open threat-review findings):
 
 ```text
 AUDIT RESULTS
@@ -101,10 +91,10 @@ Graph integrity: FAIL
 Skill score audit: PASS
 Toolkit test audit: FAIL
 Mission audit: FAIL
-Security evidence: PASS
+Security evidence: FAIL
 Evidence integrity: PASS
 Missing evidence: 0
-Unresolved anomalies: 11
+Unresolved anomalies: 25
 ```
 
 With `--strict`, the exit code is non-zero if any line is `FAIL`,
@@ -176,7 +166,7 @@ and the scores themselves are reported, not endorsed.
 Note: the repository-root `provenance/` directory is the r1
 (2026-12-06) manifest, kept unchanged. The current release carries
 its own manifest at
-`datasets/releases/2026-12-06-r4/provenance/SHA256SUMS`.
+`datasets/releases/2026-12-06-r5/provenance/SHA256SUMS`.
 
 Each release is a fixed snapshot. `provenance/SHA256SUMS` lists the
 SHA-256 hash of every released file, with paths relative to the
@@ -209,6 +199,7 @@ place. See [AUDIT_POLICY.md](AUDIT_POLICY.md).
 | 2026-12-06 | 2026-12-06-r2 | Correction release after external evaluation (70/100): metric rename, separated skill statistics, unsummed toolkit aggregates, full security rescan. |
 | 2026-12-06 | 2026-12-06-r3 | Correction release after external evaluation of r2 (74/100): `evaluated_at`-based skill deduplication with explicit basis labelling (`file-order-labeled` while evaluation times are unrecorded), explicit mission-metric and Skill PASS definitions. |
 | 2026-12-06 | 2026-12-06-r4 | Correction release after external evaluation of r3 (76/100): security auditor validates `manifest.release` + per-repository `commit_shas` (stale manifest FAILs; r3 shipped the r2 manifest), fresh scan 178/178 files, 0 open findings, regression tests for stale/unpinned manifests. |
+| 2026-12-06 | 2026-12-06-r5 | Rilis bukti lokal: toolkit per kasus 284 (208+76, 3 NOT_RUN, S1-a sebagian), 7 bug, threat review S1=3 terbuka, scanner 18/18 FP 0/24 residual leetspeak/sisipan, prompt-injection blok DATA, mutasi auditor 20/20 suite 57 tes, validasi manifest, scan segar 3 repo. |
 
 ## Security and disclosure
 

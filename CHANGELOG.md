@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-12-06-r5
+
+Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).
+Snapshot r1–r4 tidak diubah. Graph/missions/skills dibawa dari r4 tanpa
+perubahan dan dinyatakan eksplisit di `RELEASE_NOTES.md` r5.
+
+- Toolkits: bukti per kasus 284 baris = 208 awal (205 PASS, 3 NOT_RUN;
+  verdict 24 PASS / 6 PARTIAL) + 76 suite bawaan baru untuk 5 toolkit yang
+  sebelumnya NO_TESTS (76/76 PASS). Gabungan 281 PASS / 3 NOT_RUN, ID unik
+  284/284, verdict 27 PASS / 3 PARTIAL / 0 FAIL dari 30. S1-a SEBAGIAN,
+  belum tertutup (3 NOT_RUN: server lokal, jaringan/proxy pihak ketiga,
+  ffmpeg/ffprobe). 7 bug ditemukan suite baru dan diperbaiki.
+- Threat review independen: S0=0, S1=3, S2=6, S3=3 — semua terbuka di
+  `security/findings.csv` (+2 info closed); Security evidence FAIL jujur.
+  Ringkasan tersanitasi + mitigasi prompt injection (brief bot blok DATA
+  terdelimitasi, tes injeksi sintetis lulus, residual dicatat).
+- Scanner sanitasi diperkuat: evasi terdeteksi 18/18 (sebelum lolos 14/18),
+  false positive 0/24; leetspeak + penyisipan karakter acak masih lolos;
+  adopsi di generator vault belum terjadi.
+- Challenge suite auditor: mutasi 14/20 (70%, 6 false-pass) menjadi 20/20
+  (100%) setelah 6 tes regresi masuk suite resmi; suite auditor 57 tes.
+- Auditor memvalidasi manifest scan: hitung ulang pohon dataset
+  (`dataset_file_count`), jumlah per repo, daftar file bila dinyatakan;
+  manifest basi/tak terpin FAIL.
+- Scan segar 3 repo lokal (pola secret generik; deny-term privat tidak
+  dibuka) dengan manifest r5 terpin commit SHA, cakupan/pengecualian
+  dinyatakan. Provenance SHA256SUMS + manifest r5.
+
 ## 2026-12-06-r4
 
 - Security auditor validates `manifest.release` against the audited
