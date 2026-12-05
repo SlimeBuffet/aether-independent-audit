@@ -1,0 +1,44 @@
+{
+  "n_regrade_events_recorded": 69,
+  "n_unique_skills_with_recorded_score": 61,
+  "claimed_total": 64,
+  "n_missing_vs_claim_64": 3,
+  "score_stats_over_events": {
+    "mean": 85.04,
+    "median": 86,
+    "min": 73,
+    "max": 94,
+    "distribution_5pt_bins": {
+      "70-74": 2,
+      "75-79": 1,
+      "80-84": 26,
+      "85-89": 33,
+      "90-94": 7
+    }
+  },
+  "events_by_kind": {
+    "independent_regrade": 46,
+    "team_internal_regrade": 9,
+    "self_adversarial_regrade": 4,
+    "provisional_self_regrade": 2,
+    "independent_regrade_sample": 8
+  },
+  "events_by_mission": {
+    "subdomain_expansion": 36,
+    "research_capabilities": 9,
+    "deepening_wave": 23,
+    "content_seo": 1
+  },
+  "blind_field_counts": {
+    "unknown": 54,
+    "False": 15
+  },
+  "limitations": [
+    "Blindness is almost never stated in the reports: independent fresh graders are recorded, but whether they were blind to team scores is unknown, so blind=unknown (not assumed true). Team-internal/self/provisional re-grades are blind=false per the reports' own honesty notes.",
+    "3 retained scores in the deepening pilot-notrun report (88/85/83) duplicate earlier independent scores and are not counted as new events.",
+    "Scores are artifact scores with a recorded ceiling of 94 pending a real-use trial; they are not competence certifications.",
+    "Rubrics differ by mission (see rubric.yaml); scores across missions are not strictly commensurable.",
+    "Skills with a toolkit but no recorded re-grade appear in skills.csv with n_regrade_events=0; no score was invented for them.",
+    "The claimed total of 64 could not be fully reconstructed from the enumerated report folders: unique scored skills recorded here are fewer (see n_missing_vs_claim_64). Missing records may live outside the enumerated sources."
+  ]
+}
