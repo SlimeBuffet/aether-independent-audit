@@ -1,0 +1,307 @@
+{
+  "anomalies": {
+    "evidence_integrity": [],
+    "graph": [
+      "orphan graph node (no edges): n_5bcc95198200c352",
+      "orphan graph node (no edges): n_bd854c0d860e8b1f",
+      "orphan graph node (no edges): n_c04a4641f019f26d",
+      "orphan graph node (no edges): n_ff99d5c823adde8b"
+    ],
+    "missions": [
+      "mission m_065ec26634e6656a outcome is unknown/unresolved",
+      "autonomous flag unknown for 138 missions (not recorded)",
+      "human intervention unknown for 138 missions (not recorded)",
+      "retry count unknown for 138 missions (not recorded)"
+    ],
+    "security": [],
+    "skills": [],
+    "toolkits": []
+  },
+  "metrics": {
+    "evidence_integrity": {
+      "entries": 31,
+      "malformed_lines": 0,
+      "mismatched": 0,
+      "missing_files": 0,
+      "sha256sums": "datasets/releases/2026-12-06/provenance/SHA256SUMS",
+      "verified": 31
+    },
+    "graph": {
+      "duplicate_edge_count": 0,
+      "duplicate_node_id_count": 0,
+      "edge_count": 4745,
+      "edge_types": {
+        "unknown": 4745
+      },
+      "invalid_edge_count": 0,
+      "node_count": 1959,
+      "node_types": {
+        "unknown": 1959
+      },
+      "orphan_count": 4,
+      "orphan_rate": 0.002042,
+      "self_loop_count": 0,
+      "unique_node_count": 1959
+    },
+    "missions": {
+      "autonomous_count": 0,
+      "autonomous_rate": null,
+      "completed": 137,
+      "completion_rate": 0.992754,
+      "duplicate_id_count": 0,
+      "failed": 0,
+      "intervention_rate": null,
+      "intervention_total": 0,
+      "mean_interventions_per_mission": 0.0,
+      "mean_retries_per_mission": 0.0,
+      "missions_started": 138,
+      "missions_with_intervention": 0,
+      "missions_with_retry": 0,
+      "retry_rate": null,
+      "retry_total": 0,
+      "unknown": 1,
+      "unknown_autonomous_count": 138,
+      "unknown_intervention_count": 138,
+      "unknown_retry_count": 138,
+      "verified_success_count": 74,
+      "verified_success_rate": 0.536232
+    },
+    "security": {
+      "by_severity": {},
+      "by_status": {},
+      "duplicate_id_count": 0,
+      "findings_count": 0,
+      "open_count": 0,
+      "open_critical_high_count": 0
+    },
+    "skills": {
+      "distribution": {
+        "0-49": 0,
+        "50-69": 0,
+        "70-79": 3,
+        "80-89": 59,
+        "90-100": 7
+      },
+      "duplicate_id_count": 0,
+      "event_count": 69,
+      "invalid_score_count": 0,
+      "max": 94.0,
+      "mean": 85.043478,
+      "median": 86.0,
+      "min": 73.0,
+      "scored_count": 69,
+      "skill_count": 61
+    },
+    "toolkits": {
+      "duplicate_id_count": 0,
+      "failed": 0,
+      "pass_rate": 1.0,
+      "passed": 210,
+      "per_toolkit": {
+        "toolkit_001": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_002": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_003": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_004": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_005": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_006": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_007": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_008": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_009": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_010": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_011": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_012": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_013": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_014": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_015": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_016": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_017": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_018": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_019": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_020": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_021": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_022": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_023": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_024": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_025": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_026": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_027": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_028": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_029": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        },
+        "toolkit_030": {
+          "failed": 0,
+          "pass_rate": null,
+          "passed": 0,
+          "skipped": 0
+        }
+      },
+      "skipped": 0,
+      "test_count": 5,
+      "toolkit_count": 30
+    }
+  },
+  "missing": {
+    "evidence_integrity": [],
+    "graph": [],
+    "missions": [],
+    "security": [],
+    "skills": [],
+    "toolkits": []
+  },
+  "missing_evidence": 0,
+  "overall_status": "FAIL",
+  "release": "2026-12-06",
+  "status": {
+    "evidence_integrity": "PASS",
+    "graph": "FAIL",
+    "missions": "FAIL",
+    "security": "PASS",
+    "skills": "PASS",
+    "toolkits": "PASS"
+  },
+  "unresolved_anomalies": 8
+}
