@@ -1,18 +1,58 @@
 """Skill score audit: descriptive statistics recomputed from the
 released skill records. Scores are reported, not endorsed.
 
-Release 2026-12-06-r2 (external evaluation): independent and
+Release 2026-12-06-r2 (external evaluation, 70/100): independent and
 non-independent re-grade events are never combined into one mean.
 Statistics are reported separately for independent events, for the
 latest independent event per skill (explicit deduplication), and for
 non-independent events. A mixed all-events figure is kept only under
 an explicitly mixed label for traceability.
+
+Release 2026-12-06-r3 (external evaluation, 74/100): deduplication is
+based on the recorded ``evaluated_at`` timestamp instead of silently
+using dataset file order.
+
+Deduplication rules (latest independent event per skill):
+
+- ``evaluated_at`` must be an ISO 8601 date/time string; offsets and
+  the ``Z`` suffix are accepted and honoured when ordering. A naive
+  value (no offset, or a bare date) is interpreted as UTC -- that
+  interpretation is stated here, never hidden.
+- A present-but-invalid ``evaluated_at`` (not a string, or not valid
+  ISO 8601) is rejected as an explicit ``invalid_timestamp`` anomaly:
+  the event still counts in the descriptive statistics, but it is
+  never used for deduplication, and the audit FAILs.
+- Ordering per skill: newest ``evaluated_at`` wins; on a timestamp
+  tie the larger ``sequence`` wins (a missing/invalid ``sequence``
+  ranks below any recorded sequence); on a further tie the
+  lexicographically largest ``event_id`` wins. The tie-break is fully
+  deterministic and does not depend on file order.
+- ``evaluated_at`` absent or ``"unknown"`` is never replaced by an
+  invented date. The event still counts in the statistics. For a
+  skill whose independent events are not all timestamped, that
+  skill's deduplication falls back to dataset file order, labelled
+  ``file-order-labeled (evaluated_at unknown)`` in the metrics.
+- The dedupe metrics state their basis explicitly: ``timestamp``
+  when every independent event considered for deduplication has a
+  valid ``evaluated_at``, ``file-order-labeled`` when none does,
+  ``mixed-labeled`` when only some do. Counts
+  (``n_with_evaluated_at``, ``n_unknown_evaluated_at``,
+  ``n_invalid_timestamp``) are over independent events with a valid
+  score, i.e. the deduplication population.
+
+A skill-audit ``PASS`` is a statement about the structural validity
+of the released dataset only (records present and readable, ids
+present, scores within 0-100, recognised ``event_kind``, valid
+``evaluated_at`` where present). It is not a certification of
+competence, and a low mean score is a reported metric, not an audit
+failure.
 """
 
 from __future__ import annotations
 
 import statistics
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -28,6 +68,27 @@ INDEPENDENT_KINDS = {"independent_regrade", "independent_regrade_sample",
 NON_INDEPENDENT_KINDS = {"team_internal_regrade", "self_adversarial_regrade",
                          "provisional_self_regrade", "team_internal",
                          "self_regrade", "provisional"}
+
+UNKNOWN_EVALUATED_AT = "unknown"
+
+POLICY_TIMESTAMP = (
+    "latest independent event per skill by evaluated_at (ISO 8601, "
+    "offsets/Z honoured, naive values read as UTC); tie-break: "
+    "larger sequence, then lexicographically largest event_id")
+POLICY_FILE_ORDER = (
+    "file-order-labeled (evaluated_at unknown): latest independent "
+    "event per skill in dataset file order; evaluated_at was not "
+    "recorded and no date is invented")
+POLICY_MIXED = (
+    "mixed-labeled: per skill, latest independent event by "
+    "evaluated_at (ISO 8601, offsets/Z honoured, naive values read "
+    "as UTC) where every independent event for that skill has a "
+    "valid evaluated_at, otherwise file-order-labeled "
+    "(evaluated_at unknown) for that skill; tie-break: larger "
+    "sequence, then lexicographically largest event_id")
+POLICY_NO_ELIGIBLE = (
+    "no independent event is eligible for deduplication "
+    "(none recorded, or every independent evaluated_at invalid)")
 
 
 def _bucket_label(low, high):
@@ -57,15 +118,84 @@ def _distribution(scores):
     return distribution
 
 
+def parse_evaluated_at(value):
+    """Classify an ``evaluated_at`` value.
+
+    Returns ``(status, moment)`` where status is ``"valid"``,
+    ``"unknown"`` (absent, empty, or the literal ``"unknown"``), or
+    ``"invalid"`` (present but not a valid ISO 8601 date/time
+    string). ``moment`` is an aware UTC-normalised ``datetime`` for
+    valid values, else ``None``. No date is ever invented for
+    unknown or invalid values.
+    """
+    if value is None:
+        return "unknown", None
+    if not isinstance(value, str):
+        return "invalid", None
+    text = value.strip()
+    if not text or text.lower() == UNKNOWN_EVALUATED_AT:
+        return "unknown", None
+    candidate = text
+    if candidate[-1:] in ("Z", "z"):
+        candidate = candidate[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(candidate)
+    except ValueError:
+        return "invalid", None
+    if moment.tzinfo is None:
+        # Stated interpretation: naive ISO 8601 values are read as UTC.
+        moment = moment.replace(tzinfo=timezone.utc)
+    return "valid", moment.astimezone(timezone.utc)
+
+
+def _parse_sequence(value):
+    """Recorded sequence as an int, or None when absent/invalid.
+
+    A missing or invalid sequence ranks below any recorded sequence
+    in the deduplication tie-break; it is not silently replaced by
+    file order.
+    """
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    number = parse_number(value)
+    if number is None or number < 0 or number != int(number):
+        return None
+    return int(number)
+
+
+def _select_latest(candidates):
+    """Pick the deduplication winner among one skill's candidates.
+
+    *candidates* are independent, valid-score events whose
+    ``evaluated_at`` is not invalid. When every candidate carries a
+    valid timestamp, order by (evaluated_at, sequence, event_id),
+    largest wins. Otherwise fall back to dataset file order for
+    this skill (labelled in the metrics; no date invented).
+    """
+    if all(c["timestamp_status"] == "valid" for c in candidates):
+        return max(
+            candidates,
+            key=lambda c: (
+                c["moment"],
+                c["sequence"] if c["sequence"] is not None else -1,
+                c["event_id"],
+            ),
+        )
+    return max(candidates, key=lambda c: c["file_index"])
+
+
 def audit_skills(release_dir):
     """Audit ``<release_dir>/skills`` and return a result dict.
 
-    PASS means: the dataset is present and readable, ids are present,
-    every score is numeric within 0-100, and every event carries a
-    recognised independence class (``event_kind``). Records without an
-    event kind are reported as unknown-class anomalies, never assumed
-    independent. A low mean score is a reported metric, not an audit
-    failure.
+    PASS means the released dataset is structurally valid: present
+    and readable, ids present, every score numeric within 0-100,
+    every event carries a recognised independence class
+    (``event_kind``), and every present ``evaluated_at`` is valid
+    ISO 8601 (or explicitly ``"unknown"``). Records without an event
+    kind are unknown-class anomalies, never assumed independent.
+    PASS is not a certification of competence.
     """
     records, missing, anomalies = load_domain(
         Path(release_dir), "skills", ("skills", "skill", "scores",
@@ -74,15 +204,45 @@ def audit_skills(release_dir):
     ids, scores = [], []
     independent_scores, non_independent_scores, unknown_kind_scores = [], [], []
     independent_skills, non_independent_skills = set(), set()
-    latest_independent = {}  # skill_id -> score, last in file order
+    # skill_id -> independent candidate events for deduplication.
+    independent_candidates = {}
+    invalid_timestamp_events = []
     kinds = Counter()
     unknown_kind = 0
+    # Deduplication-population counters (independent, valid score).
+    n_with_evaluated_at = 0
+    n_unknown_evaluated_at = 0
+    n_invalid_timestamp = 0
     for index, record in enumerate(records):
         skill_id = field(record, "id", "skill_id", "name", "skill")
         if skill_id is None:
             anomalies.append(f"skill record #{index} has no id/name")
         else:
             ids.append(str(skill_id))
+        event_id_raw = field(record, "event_id")
+        event_id = str(event_id_raw) if event_id_raw is not None else ""
+        # Timestamp validity is structural: check it for every record,
+        # whatever its score or independence class. Keys are matched
+        # case-insensitively like other fields, but an explicitly
+        # present empty/unknown value must not be skipped.
+        evaluated_raw = None
+        for key, value in record.items():
+            if str(key).strip().lower() == "evaluated_at":
+                evaluated_raw = value
+                break
+        timestamp_status, moment = parse_evaluated_at(evaluated_raw)
+        if timestamp_status == "invalid":
+            invalid_timestamp_events.append({
+                "event_id": event_id or None,
+                "skill_id": str(skill_id) if skill_id is not None else None,
+                "evaluated_at": str(evaluated_raw),
+                "error": "invalid_timestamp",
+            })
+            anomalies.append(
+                f"invalid_timestamp: skill {skill_id!r} event "
+                f"{event_id or index!r} evaluated_at "
+                f"{evaluated_raw!r} is not a valid ISO 8601 "
+                "date/time string; event excluded from deduplication")
         raw_score = field(record, "score", "value", "rating")
         score = parse_number(raw_score)
         if score is None:
@@ -101,11 +261,25 @@ def audit_skills(release_dir):
         kinds[kind or "unknown"] += 1
         if kind in INDEPENDENT_KINDS:
             independent_scores.append(score)
+            if timestamp_status == "valid":
+                n_with_evaluated_at += 1
+            elif timestamp_status == "unknown":
+                n_unknown_evaluated_at += 1
+            else:
+                n_invalid_timestamp += 1
             if skill_id is not None:
                 independent_skills.add(str(skill_id))
-                # Deduplication policy: latest independent event per
-                # skill, in dataset file order (stated, not hidden).
-                latest_independent[str(skill_id)] = score
+                if timestamp_status != "invalid":
+                    independent_candidates.setdefault(
+                        str(skill_id), []).append({
+                            "score": score,
+                            "timestamp_status": timestamp_status,
+                            "moment": moment,
+                            "sequence": _parse_sequence(
+                                field(record, "sequence")),
+                            "event_id": event_id,
+                            "file_index": index,
+                        })
         elif kind in NON_INDEPENDENT_KINDS:
             non_independent_scores.append(score)
             if skill_id is not None:
@@ -119,21 +293,45 @@ def audit_skills(release_dir):
             f"{unknown_kind} skill score events have no recognised "
             "event_kind; independence unknown, never assumed")
 
-    deduped_scores = list(latest_independent.values())
+    selected = {
+        skill_id: _select_latest(candidates)
+        for skill_id, candidates in independent_candidates.items()
+        if candidates
+    }
+    deduped_scores = [winner["score"] for winner in selected.values()]
+
+    if n_with_evaluated_at and not n_unknown_evaluated_at:
+        basis, policy = "timestamp", POLICY_TIMESTAMP
+    elif n_unknown_evaluated_at and not n_with_evaluated_at:
+        basis, policy = "file-order-labeled", POLICY_FILE_ORDER
+    elif n_with_evaluated_at and n_unknown_evaluated_at:
+        basis, policy = "mixed-labeled", POLICY_MIXED
+    else:
+        basis, policy = "no-eligible-independent-events", POLICY_NO_ELIGIBLE
+
     metrics = {
         "skill_count": len(set(ids)),
         "event_count": len(records),
         "scored_count": len(scores),
         "events_by_kind": dict(sorted(kinds.items())),
+        "invalid_timestamp_count": len(invalid_timestamp_events),
+        "invalid_timestamp_events": invalid_timestamp_events,
         "independent": {
             **_stats(independent_scores),
             "unique_skills": len(independent_skills),
         },
         "independent_deduped_latest_per_skill": {
             **_stats(deduped_scores),
-            "unique_skills": len(latest_independent),
-            "deduplication_policy": (
-                "latest independent event per skill in dataset file order"),
+            "unique_skills": len(selected),
+            "deduplication_policy": policy,
+            "basis": basis,
+            "n_with_evaluated_at": n_with_evaluated_at,
+            "n_unknown_evaluated_at": n_unknown_evaluated_at,
+            "n_invalid_timestamp": n_invalid_timestamp,
+            "selected_event_ids": {
+                skill_id: (winner["event_id"] or None)
+                for skill_id, winner in sorted(selected.items())
+            },
             "distribution": _distribution(deduped_scores),
         },
         "non_independent": {
