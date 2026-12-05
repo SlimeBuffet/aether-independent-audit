@@ -1,0 +1,44 @@
+{
+  "source": {
+    "file": "queue.json",
+    "sha256": "c061370377edec267b03204c1d06619c1e39703a94b401289609b2944d4f2563",
+    "scanned_at": "2026-12-06 01:42 WIB",
+    "generated_at": "2026-12-05T18:42:59.888039+00:00"
+  },
+  "total_missions": 138,
+  "counts_by_final_status": {
+    "completed": 137,
+    "running": 1
+  },
+  "counts_by_task_type": {
+    "candidate_adoption": 5,
+    "capability_build": 4,
+    "deepening": 5,
+    "graph_maintenance": 74,
+    "knowledge_gap": 6,
+    "subdomain_gap": 44
+  },
+  "counts_by_verification_level": {
+    "independently_verified": 74,
+    "self_reported": 53,
+    "unknown": 11
+  },
+  "denominator_started": 138,
+  "completion_rate": 0.9928,
+  "verified_success_count": 74,
+  "verified_success_rate_of_started": 0.5362,
+  "verified_success_rate_of_completed": 0.5401,
+  "autonomous_success_rate": null,
+  "autonomous_success_rate_reason": "human_intervention is not recorded in the queue for any mission; autonomy cannot be measured from this source.",
+  "limitations": [
+    "Queue is a live, mutating file; counts reflect the snapshot hashed above.",
+    "No queued or blocked items existed in this snapshot (reported as zero, not omitted).",
+    "human_intervention and retry_count are not recorded anywhere in the queue -> unknown for all rows.",
+    "verified_success is a text-mention rule over queue notes (independent verification / re-grade / verifier PASS); it proves a verification was recorded, not that it was rigorous.",
+    "acceptance_test_passed is a text-mention rule (PASS/LULUS vs FAIL/GAGAL) over notes; absence of mention -> unknown, not failure.",
+    "started date comes from first_seen (queue discovery time), which may postdate actual work start; missing for some items.",
+    "completed timestamps fall back to updated_at when completed_at is absent; some completed missions have no timestamp.",
+    "One observed attempt per mission; unrecorded retries would be invisible.",
+    "Self-reported completions (verification_level=self_reported) have no independent verification recorded."
+  ]
+}
