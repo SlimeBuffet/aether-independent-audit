@@ -50,5 +50,6 @@
     "Pattern/deny-term scan only; cannot prove absence of secrets in other encodings or of private meaning.",
     "Deny-term list is private; exact scan not reproducible from public data alone.",
     "Working tree includes uncommitted post-r4 corrections; HEAD SHAs do not identify the full scanned tree."
-  ]
+  ],
+  "correction_note_2026-12-06": "Drift 216 vs 217 explained: 217 files on disk includes this manifest itself, which the scan explicitly excluded; 216 is correct for its stated scope. .github/workflows/validate.yml content changed after scanned_at (release pointer r3->r4); file count unchanged but that content was not covered by this scan. Auditor now recomputes dataset_file_count and validates file lists (D04-001)."
 }
