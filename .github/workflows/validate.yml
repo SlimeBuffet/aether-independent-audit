@@ -1,0 +1,54 @@
+name: validate
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RELEASE: "2026-12-06"
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate schemas are well-formed JSON
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          for path in sorted(Path("schemas").glob("*.schema.json")):
+              json.loads(path.read_text(encoding="utf-8"))
+              print(f"ok {path}")
+          PY
+
+      - name: Run auditor tests (synthetic fixtures)
+        run: python -m unittest discover -s tests -v
+
+      - name: Audit current evidence release (strict)
+        run: >-
+          python auditor/run_all.py
+          --release "${{ env.RELEASE }}"
+          --verify-hashes
+          --strict
+          --write-report
+          --verbose
+
+      - name: Upload metrics report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: audit-metrics-${{ env.RELEASE }}
+          path: reports/${{ env.RELEASE }}/metrics.json
+          if-no-files-found: ignore
