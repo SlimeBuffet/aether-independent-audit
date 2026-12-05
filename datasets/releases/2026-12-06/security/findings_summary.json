@@ -1,0 +1,13 @@
+{
+  "total_findings": 0,
+  "by_severity": {},
+  "files_scanned": 14,
+  "manifest_files": 16,
+  "verdict_recorded": "clean",
+  "limitations": [
+    "Deny-term list is private, so an external auditor cannot reproduce the exact scan from public data alone.",
+    "14 of 16 manifest files were scanned; the evidence does not name the 2 unscanned files.",
+    "Independent verifier runtime execution was blocked twice by system warnings; runtime evidence comes from the coordinator, static checks were independent (recorded honestly in the evidence).",
+    "Scan covers the public package only, not the full private workspace."
+  ]
+}

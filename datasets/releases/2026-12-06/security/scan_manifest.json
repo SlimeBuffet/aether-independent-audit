@@ -1,0 +1,36 @@
+{
+  "scope": "public-release package (learning-bot) as recorded in its test-evidence document",
+  "package_files_in_manifest": 16,
+  "files_scanned_by_builtin_scanner": 14,
+  "findings": 0,
+  "scanner": "package builtin sanitize scanner with a privately defined deny-term list (terms not published, not echoed in output)",
+  "scanner_coverage_recorded": [
+    "private deny terms",
+    ".env/.pem/.key files",
+    "Windows paths",
+    "sensitive-file presence",
+    "private markers test in unit suite"
+  ],
+  "exclusions_recorded": [
+    ".venv/",
+    "demo/",
+    "dist/",
+    "build/",
+    "*.egg-info"
+  ],
+  "manual_checks_recorded": [
+    "grep review: only scanner regex patterns and split test fragments found, no credentials/paths/real data",
+    "16-file manifest inspected manually",
+    "clean-copy install test in a temp directory"
+  ],
+  "unit_tests": {
+    "run": 15,
+    "passed": 15
+  },
+  "limitations": [
+    "Deny-term list is private, so an external auditor cannot reproduce the exact scan from public data alone.",
+    "14 of 16 manifest files were scanned; the evidence does not name the 2 unscanned files.",
+    "Independent verifier runtime execution was blocked twice by system warnings; runtime evidence comes from the coordinator, static checks were independent (recorded honestly in the evidence).",
+    "Scan covers the public package only, not the full private workspace."
+  ]
+}
