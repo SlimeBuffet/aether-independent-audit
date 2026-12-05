@@ -1,0 +1,16 @@
+{
+  "version_after": "1.1.0",
+  "changes_recorded": [
+    "Recursive unwrap helper for lint and diff traversing $ref, array.items, nested objects, allOf, anyOf/oneOf (same-index), additionalProperties, with $ref cycle guard",
+    "Breaking severities raised to error: response/request property removed, type changes (incl. nullable and array<->object), response enum widened -> exit 1 by default",
+    "Additional diff coverage: media-type/schema/requestBody/parameter removal, narrowed request constraints, shared path-item parameters",
+    "JSON contract fields tool/version/status/fail_on/counts/findings/limitations",
+    "Canonical tests moved to tests/ with array-of-$ref fixtures (13 tests)"
+  ],
+  "commit_or_diff_reference": "unknown (no commit hash recorded in the reports; backups kept with a dated suffix in the installed folder)",
+  "known_limits_recorded": [
+    "anyOf/oneOf diff compares same-index variants; variant-count change is a warning",
+    "external $ref not downloaded (info finding)",
+    "no claim of equivalence with the reference diff tool"
+  ]
+}
