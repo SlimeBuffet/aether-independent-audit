@@ -1,0 +1,15 @@
+finding_id,severity,status,category,repo,file,line
+sec_001,info,closed,anonymous-id-mapping-intentional-private,private-vault,evidence/2026-12-06/mapping_private.json,0
+sec_002,info,closed,deny-term-list-intentional-private,private-vault,evidence/2026-12-06-r2/generate_r2.py,354
+D04-001,high,open,"S1 manifest scan self-attested; auditor kini hitung ulang pohon dataset + validasi daftar file, tetapi cakupan 3 repo tetap self-attested tanpa jangkar eksternal",public-audit,auditor/security_audit.py,0
+D04-002,high,open,S1 scanner sanitasi dapat dievasi; scanner diperkuat 18/18 FP 0/24 tetapi leetspeak + sisipan acak masih lolos dan adopsi di generator vault belum terjadi,private-vault,evidence/2026-12-06-r2/generate_r2.py,0
+D04-003,high,open,"S1 prompt injection brief bot; mitigasi blok DATA terdelimitasi terpasang + tes injeksi lulus, tetapi status/report masih mencetak judul mentah dan validasi skema antrean belum ada",local-queue,bot brief (di luar 3 repo),0
+D04-004,medium,open,S2 verifikasi hash tanpa kelengkapan daftar/jangkar/batas path,public-audit,auditor/run_all.py,0
+D04-005,medium,open,S2 staging build + daftar path di luar denominator scan memuat salinan mapping,build-staging,di luar 3 repo,0
+D04-006,medium,open,S2 batas publik/privat hanya konvensi direktori; tanpa pemisahan uid,local,3 repo lokal,0
+D04-007,medium,open,S2 rantai pasok graph tak terpin; clone eksekutabel; artefak graph mengagregasi konteks,local,di luar 3 repo,0
+D04-008,medium,open,S2 antrean bot non-atomik tanpa lock/skema; heal destruktif; injeksi HTML graph,local-queue,di luar 3 repo,0
+D04-009,medium,open,S2 independensi penilaian dideklarasikan dataset sendiri; PASS struktural mudah dikutip berlebih,public-audit,auditor/skill_audit.py,0
+D04-010,low,open,S3 aksi CI memakai tag mutable bukan pin SHA,public-audit,.github/workflows/validate.yml,0
+D04-011,low,open,S3 bytecode di working tree; manifest root historis r1,public-audit,provenance/,0
+D04-012,low,open,S3 manifest fondasi tidak mencakup laporan baru,local,di luar 3 repo,0
