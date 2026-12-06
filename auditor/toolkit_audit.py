@@ -41,6 +41,13 @@ that supposedly back them. An unattributable 100/100 aggregate
 beside a handful of per-case rows is an unverifiable claim, and
 aggregate rows never create evidence of their own.
 
+Blind holdout BLIND-HOLDOUT-008 (H8-103/H8-104): inventory shadow
+fields reconcile against per-case evidence -- a toolkit declaring
+``has_tests=false`` or ``test_count_disk=0`` beside PASS rows
+contradicts itself, and a per-case row whose ``actual`` outcome
+token (``FAIL``) contradicts its ``status`` (``PASS``) is an
+anomaly, never a passed case on the convenient field.
+
 A NOT_RUN row for an unknown toolkit is still counted in
 ``per_case.not_run`` -- unknown ownership must not hide it. Duplicate
 JSON keys in test results are rejected by the shared strict loader.
@@ -68,13 +75,13 @@ from pathlib import Path
 try:
     from ._common import (case_variant_groups, control_id_anomaly,
                           field, fold_id, load_domain,
-                          normalize_key_name, parse_count, rate,
-                          result)
+                          normalize_key_name, parse_bool,
+                          parse_count, rate, result)
 except ImportError:  # pragma: no cover
     from _common import (case_variant_groups, control_id_anomaly,
                          field, fold_id, load_domain,
-                         normalize_key_name, parse_count, rate,
-                         result)
+                         normalize_key_name, parse_bool,
+                         parse_count, rate, result)
 
 PASSED = {"pass", "passed", "ok", "success", "succeeded", "green"}
 FAILED = {"fail", "failed", "error", "failure", "red"}
@@ -118,12 +125,21 @@ def audit_toolkits(release_dir):
     anomalies = list(anomalies) + list(test_errors)
 
     toolkit_ids = []
+    # H8-103: inventory declarations reconciled later against
+    # the per-case evidence for the same toolkit.
+    inventory_declarations = {}
     for index, toolkit in enumerate(toolkits):
         toolkit_id = field(toolkit, "id", "toolkit_id", "name", "toolkit")
         if toolkit_id is None:
             anomalies.append(f"toolkit record #{index} has no id/name")
         else:
             toolkit_ids.append(str(toolkit_id))
+            inventory_declarations[str(toolkit_id)] = (
+                parse_bool(field(toolkit, "has_tests",
+                                 "has_test", "tests_present")),
+                parse_count(field(
+                    toolkit, "test_count_disk", "tests_on_disk",
+                    "disk_test_count", "test_files")))
             # H7-602: newline+heading in a toolkit id is report
             # injection, like graph/security ids.
             control = control_id_anomaly("toolkit", toolkit_id)
@@ -318,6 +334,30 @@ def audit_toolkits(release_dir):
                 f"#{seen_case_keys[case_key]}); duplicated rows "
                 "must not inflate passed/total counts")
         bucket = per_toolkit.setdefault(toolkit_id, _bucket())
+        # H8-104: status=PASS beside actual=FAIL (expected=PASS)
+        # is a self-contradicting row; the convenient field must
+        # not win. Only exact outcome tokens count -- free-form
+        # actual outputs ("21.0", "[1, true]") are values, not
+        # status claims.
+        actual_raw = field(test, "actual", "actual_result",
+                           "actual_outcome")
+        actual_token = str(actual_raw).strip().lower() \
+            if actual_raw is not None else ""
+        expected_raw = field(test, "expected", "expected_result",
+                             "expected_outcome")
+        expected_token = str(expected_raw).strip().lower() \
+            if expected_raw is not None else ""
+        if (actual_token in FAILED and normalised in PASSED) or \
+                (actual_token in PASSED and normalised in FAILED) or \
+                (expected_token in PASSED
+                 and actual_token in FAILED
+                 and normalised not in FAILED):
+            anomalies.append(
+                f"toolkit {toolkit_id} test {label!r} status "
+                f"{status!r} contradicted by actual="
+                f"{actual_raw!r} (expected={expected_raw!r}); "
+                "status vs actual contradiction is not passed "
+                "evidence")
         if normalised in PASSED:
             passed += 1
             bucket["passed"] += 1
@@ -356,6 +396,25 @@ def audit_toolkits(release_dir):
         bucket["completion_rate"] = rate(executed, total)
         # Legacy field: executed-case pass rate (see module docstring).
         bucket["pass_rate"] = bucket["executed_case_pass_rate"]
+        # H8-103: has_tests=false / test_count_disk=0 beside
+        # per-case rows is an inventory contradicting its own
+        # evidence. (test_count_disk below the per-case count is
+        # not flagged: disk counts bundled files, per-case rows
+        # may include added regression cases, as in r9.)
+        has_tests, test_count_disk = inventory_declarations.get(
+            toolkit_id, (None, None))
+        if total and has_tests is False:
+            anomalies.append(
+                f"toolkit {toolkit_id} inventory declares "
+                f"has_tests=false but {total} per-case test "
+                "row(s) are recorded; inventory contradicts "
+                "its test evidence")
+        if total and test_count_disk == 0:
+            anomalies.append(
+                f"toolkit {toolkit_id} inventory declares "
+                f"test_count_disk=0 but {total} per-case test "
+                "row(s) are recorded; inventory contradicts "
+                "its test evidence")
         # H2602/H2603: skipped cases are unexecuted evidence.
         # All-skipped means nothing ran; a skipped majority means
         # completion is a minority. Neither may PASS overall.

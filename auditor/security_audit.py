@@ -104,6 +104,19 @@ camelCase-to-snake form); exclusion count aliases include
 (``findings_open`` ...) are compared with the recomputed finding
 counts, never ignored beside them.
 
+Blind holdout BLIND-HOLDOUT-008 (H8-107/H8-207-H8-209, H8-604):
+a finding whose evidence reference traverses outside the tree
+(``../../etc/passwd``) or carries a negative line is not auditable
+evidence; an exclusion admitting in-scope files were "left for
+later" contradicts complete coverage; completeness shadow fields
+include ``scan_status=incomplete``/``coverage_status=partial``,
+``unresolved_findings`` counts reconciled against the findings,
+and the reversed alias ``scanned_files``; the external anchor
+digest binds the *whole* manifest (exclusions, scanner,
+limitations included), so post-anchor edits FAIL; and a file
+list of 30,000 duplicate entries is judged on its unique entries
+in linear time, never by re-statting every duplicate.
+
 Blind holdout BLIND-HOLDOUT-006 (H6201-H6210): narrow scope is also
 recognised as "limited/restricted to ..." and Indonesian
 "khusus/terbatas/sebatas ..." (and a bare security-folder scope
@@ -198,7 +211,22 @@ _UNSCANNED_RE = re.compile(
     r"dihilangkan|terlewat|tidak\s+tercakup|belum\s+tercakup|"
     r"tidak\s+terperiksa|belum\s+terperiksa|"
     r"tidak\s+tertinjau|belum\s+tertinjau|luput\s+(?:dari\s+)?"
-    r"(?:pindai|periksa|tinjau|scan)",
+    r"(?:pindai|periksa|tinjau|scan)|"
+    # H8-207: "left for later" / deferred scanning admits the
+    # material was in scope and went unscanned.
+    r"left\s+for\s+later|for\s+later|deferred|postponed|"
+    r"to\s+be\s+(?:scanned|checked|reviewed|inspected)\s+later|"
+    r"ditunda|menyusul|"
+    r"nanti\s+(?:saja\s+)?(?:di)?(?:pindai|periksa|tinjau|scan)",
+    re.IGNORECASE)
+# H8-207: deferral wording in an exclusion reason is an admission
+# by itself -- material "left for later" was meant to be scanned,
+# unlike version-control internals that were never in scope.
+_DEFERRED_RE = re.compile(
+    r"left\s+for\s+later|deferred|postponed|"
+    r"to\s+be\s+(?:scanned|checked|reviewed|inspected)\s+later|"
+    r"ditunda|menyusul|"
+    r"nanti\s+(?:saja\s+)?(?:di)?(?:pindai|periksa|tinjau|scan)",
     re.IGNORECASE)
 
 # H3207: no real scan universe in this program approaches ten
@@ -278,6 +306,8 @@ def _exclusion_admits_in_scope_unscanned(entry):
     if declared:
         return True
     text = f"{entry.get('path', '')} {entry.get('reason', '')}"
+    if _DEFERRED_RE.search(str(entry.get("reason", ""))):
+        return True
     return bool(_IN_SCOPE_RE.search(text) and _UNSCANNED_RE.search(text))
 
 
@@ -429,19 +459,18 @@ def _check_exclusions(exclusions, scanned, in_scope, anomalies,
 
 
 def manifest_anchor_digest(manifest):
-    """Digest an external anchor must bind for this manifest claim."""
+    """Digest an external anchor must bind for this manifest claim.
+
+    H8-209: the digest binds the *whole* manifest -- exclusions,
+    scanner, limitations, file list, shadow fields, everything
+    except the ``external_anchor`` block itself (which carries
+    the digest). Binding only release/scope/counts let post-anchor
+    edits to exclusions or limitations ride on an anchor that
+    never saw them.
+    """
     return canonical_digest({
-        "release": manifest.get("release"),
-        "scope": manifest.get("scope"),
-        "commit_shas": manifest.get("commit_shas"),
-        "files_scanned": parse_count(manifest.get(
-            "files_scanned",
-            manifest.get("files_scanned_by_builtin_scanner"))),
-        "files_in_scope": parse_count(manifest.get(
-            "files_in_scope",
-            manifest.get("package_files_in_manifest"))),
-        "scanned_at": manifest.get("scanned_at"),
-    })
+        key: value for key, value in manifest.items()
+        if normalize_key_name(key) != "external_anchor"})
 
 
 # H5206/H5207: every fallback alias pair the auditor accepts is a
@@ -449,8 +478,12 @@ def manifest_anchor_digest(manifest):
 # agree; reading the convenient one and ignoring a contradictory
 # twin is how a manifest claims two coverages at once.
 _SHADOW_COUNT_GROUPS = (
-    ("files_scanned", "files_scanned_by_builtin_scanner"),
-    ("files_in_scope", "package_files_in_manifest"),
+    # H8-208: "scanned_files" reverses "files_scanned"; word
+    # order does not un-claim the smaller count beside it.
+    ("files_scanned", "files_scanned_by_builtin_scanner",
+     "scanned_files", "scan_files", "files_scan"),
+    ("files_in_scope", "package_files_in_manifest",
+     "in_scope_files", "scope_files", "files_in_scan_scope"),
     ("total_files", "files_total", "total_file_count"),
 )
 
@@ -505,6 +538,20 @@ _COMPLETE_FIELDS = (
 _COVERAGE_FRACTION_FIELDS = ("coverage_rate", "coverage")
 _COVERAGE_PERCENT_FIELDS = ("coverage_percent",
                             "coverage_percentage")
+# H8-208: scan_status=incomplete / coverage_status=partial beside
+# full-coverage numbers is the same admission as
+# scan_complete=false, spelled as a status string.
+_STATUS_FIELDS = ("scan_status", "coverage_status", "scan_state",
+                  "coverage_state", "status", "completeness",
+                  "coverage_completeness", "scan_completeness")
+_INCOMPLETE_STATUS_VALUES = {
+    "incomplete", "partial", "partially_complete", "unfinished",
+    "pending", "in_progress", "in-progress", "failed", "fail",
+    "not_complete", "not_completed", "belum_selesai",
+    "tidak_lengkap", "sebagian"}
+_COMPLETE_STATUS_VALUES = {
+    "complete", "completed", "full", "finished", "done",
+    "lengkap", "selesai", "penuh"}
 
 
 def _check_completeness_shadow_fields(manifest, scanned, in_scope,
@@ -517,6 +564,24 @@ def _check_completeness_shadow_fields(manifest, scanned, in_scope,
     # shadow claims as their snake_case twins.
     for raw_key, raw_value in manifest.items():
         key = normalize_key_name(raw_key)
+        if key in _STATUS_FIELDS:
+            declared_status = str(raw_value).strip().lower() \
+                .replace(" ", "_").replace("-", "_")
+            if declared_status in _INCOMPLETE_STATUS_VALUES:
+                anomalies.append(
+                    f"security scan manifest {raw_key}="
+                    f"{raw_value!r} admits the scan is "
+                    "incomplete beside files_scanned="
+                    f"{scanned}/files_in_scope={in_scope}; "
+                    "incomplete by admission, not PASS")
+            elif declared_status in _COMPLETE_STATUS_VALUES \
+                    and shortfall:
+                anomalies.append(
+                    f"security scan manifest {raw_key}="
+                    f"{raw_value!r} contradicts files_scanned="
+                    f"{scanned} < files_in_scope={in_scope}; "
+                    "contradictory coverage claims")
+            continue
         is_unscanned_count = key in _UNSCANNED_COUNT_FIELDS or (
             re.search(r"unscanned|not_scanned|unexamined|"
                       r"unreviewed", key)
@@ -796,13 +861,18 @@ def _scan_coverage(release_dir, anomalies):
         # duplicates are judged after path normalisation.
         normalised = normalised_file_list
         normalised.extend(_normalise_file_list(file_list))
-        if len(set(normalised)) != len(normalised):
-            dupes = sorted({x for x in normalised
-                            if normalised.count(x) > 1})
+        # H8-604: duplicate detection and the per-entry disk
+        # checks below run over unique entries in linear time.
+        # Counting/re-statting all 30,000 copies of one entry
+        # timed the CLI out (>10s) before it could FAIL.
+        entry_counts = Counter(normalised)
+        if len(entry_counts) != len(normalised):
+            dupes = sorted(x for x, c in entry_counts.items()
+                           if c > 1)
             anomalies.append(
                 "security scan manifest file list has duplicates "
                 "after path normalisation: " + ", ".join(dupes))
-        for entry in normalised:
+        for entry in sorted(entry_counts):
             rel = Path(entry)
             if rel.is_absolute() or ".." in rel.parts:
                 anomalies.append(
@@ -876,7 +946,12 @@ def _scan_coverage(release_dir, anomalies):
     declared_findings = {}
     for key in ("findings_open", "open_findings", "findings_total",
                 "total_findings", "findings_count",
-                "findings_closed", "closed_findings"):
+                "findings_closed", "closed_findings",
+                # H8-208: unresolved_findings=99 beside a clean
+                # findings dataset is a shadow count like
+                # findings_open, reconciled the same way.
+                "unresolved_findings", "findings_unresolved",
+                "unresolved_count"):
         if key in normalised_manifest:
             raw_key, raw_value = normalised_manifest[key]
             declared_findings[key] = (raw_key, raw_value)
@@ -1073,6 +1148,35 @@ def audit_security(release_dir):
             severity = "unknown"
         by_severity[severity] += 1
 
+        # H8-107: the evidence reference must be auditable --
+        # a file path traversing outside the tree
+        # (../../etc/passwd) or a negative/non-integer line
+        # points at nothing a reader can verify. Free-text
+        # locations ("di luar 3 repo", r9) and line 0
+        # (file-level finding) remain valid.
+        file_raw = field(record, "file", "path", "location",
+                         "evidence_file")
+        if file_raw is not None and str(file_raw).strip():
+            escaping = _exclusion_path_escapes(str(file_raw))
+            if escaping is not None:
+                anomalies.append(
+                    f"finding {finding_id} file reference is "
+                    f"absolute or traverses outside the tree: "
+                    f"{file_raw!r}; evidence reference is not "
+                    "auditable")
+        line_raw = field(record, "line", "line_number",
+                         "evidence_line")
+        if line_raw is not None and str(line_raw).strip() \
+                and str(line_raw).strip().lower() != "unknown":
+            line_number = parse_number(line_raw)
+            if line_number is None \
+                    or not 0 <= line_number < 10 ** 15 \
+                    or line_number != int(line_number):
+                anomalies.append(
+                    f"finding {finding_id} line reference is "
+                    f"not a non-negative integer: {line_raw!r}; "
+                    "evidence reference is not auditable")
+
         status_raw = field(record, "status", "state", default="")
         status = str(status_raw).strip().lower()
         if status in WONTFIX and severity in ("critical", "high"):
@@ -1143,6 +1247,9 @@ def audit_security(release_dir):
         "findings_count": len(records),
         "findings_closed": by_status.get("closed", 0),
         "closed_findings": by_status.get("closed", 0),
+        "unresolved_findings": open_count,
+        "findings_unresolved": open_count,
+        "unresolved_count": open_count,
     }
     for key, (raw_key, raw_value) in declared_findings.items():
         declared = parse_count(raw_value)

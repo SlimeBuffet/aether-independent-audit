@@ -14,6 +14,13 @@ fold covers whitespace (``node-a``/`` node-a`` are one node, not
 two connected nodes), and an empty graph -- header-only nodes/edges,
 zero nodes or zero edges -- is missing evidence, never a PASS.
 
+Blind holdout BLIND-HOLDOUT-008 (H8-108): validation shadow
+fields reconcile against the structure -- a graph whose recorded
+edges are *all* ``validated=false`` is unvalidated evidence
+however clean its topology (a validated subset, as in r9, is a
+reported rate, not a failure), and an ``active=false`` node wired
+into edges contradicts its own inactivity.
+
 Blind holdout BLIND-HOLDOUT-006 (H6607): identity type confusion is
 an anomaly -- a node id recorded as JSON integer ``123`` and an
 edge source recorded as string ``"123"`` are not silently the same
@@ -29,10 +36,10 @@ from pathlib import Path
 
 try:  # package import (python -m auditor.run_all) and script import
     from ._common import (field, fold_id, has_format_chars,
-                          load_domain, rate, result)
+                          load_domain, parse_bool, rate, result)
 except ImportError:  # pragma: no cover - exercised via CLI script path
     from _common import (field, fold_id, has_format_chars,
-                         load_domain, rate, result)
+                         load_domain, parse_bool, rate, result)
 
 
 def audit_graph(release_dir):
@@ -62,6 +69,7 @@ def audit_graph(release_dir):
 
     node_ids = []
     node_types = Counter()
+    inactive_node_ids = []
     for index, node in enumerate(nodes):
         node_id = field(node, "id", "node_id", "name")
         if node_id is None:
@@ -87,6 +95,8 @@ def audit_graph(release_dir):
                 f"character(s): {str(node_id)!r}; zero-width "
                 "characters in an id are not auditable evidence")
         node_ids.append(str(node_id))
+        if parse_bool(field(node, "active", "is_active")) is False:
+            inactive_node_ids.append(str(node_id))
         node_type = field(node, "node_type", "type", "kind", "category", default="unknown")
         node_types[str(node_type)] += 1
 
@@ -115,6 +125,7 @@ def audit_graph(release_dir):
     connected = set()
     invalid_edges = 0
     self_loops = 0
+    validated_true = validated_false = 0
     for index, edge in enumerate(edges):
         source = field(edge, "source", "source_id", "from", "src")
         target = field(edge, "target", "target_id", "to", "dst")
@@ -135,6 +146,12 @@ def audit_graph(release_dir):
                 "non-string endpoints are type-confused identity "
                 "evidence")
         source, target, relation = str(source), str(target), str(relation)
+        validated = parse_bool(field(
+            edge, "validated", "is_validated", "verified"))
+        if validated is True:
+            validated_true += 1
+        elif validated is False:
+            validated_false += 1
         edge_types[relation] += 1
         edge_keys.append((source, target, relation))
         if source == target:
@@ -187,6 +204,25 @@ def audit_graph(release_dir):
     for node_id in orphan_ids:
         anomalies.append(f"orphan graph node (no edges): {node_id}")
 
+    # H8-108: every recorded edge unvalidated means the graph
+    # structure itself carries no validated relation; topology
+    # alone must not PASS as validated evidence. A validated
+    # subset (r9: 3533/4745) remains a reported rate.
+    if validated_false and not validated_true:
+        anomalies.append(
+            f"graph has {validated_false} edge(s) recorded "
+            "validated=false and none validated=true; an "
+            "entirely unvalidated graph is not validated "
+            "evidence")
+    # H8-108 kin: an inactive node wired into edges contradicts
+    # its recorded inactivity (r9's inactive nodes are exactly
+    # its orphans, already reported above).
+    for node_id in sorted(set(inactive_node_ids) & connected):
+        anomalies.append(
+            f"graph node {node_id} is recorded active=false "
+            "but is connected by edges; inactive node in the "
+            "active graph is contradictory evidence")
+
     metrics = {
         "node_count": len(node_ids),
         "unique_node_count": len(known_ids),
@@ -198,6 +234,9 @@ def audit_graph(release_dir):
         "case_variant_node_id_count": len(case_variant_ids),
         "invalid_edge_count": invalid_edges,
         "self_loop_count": self_loops,
+        "validated_edge_count": validated_true,
+        "unvalidated_edge_count": validated_false,
+        "inactive_node_count": len(set(inactive_node_ids)),
         "node_types": dict(sorted(node_types.items())),
         "edge_types": dict(sorted(edge_types.items())),
     }

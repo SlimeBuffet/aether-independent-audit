@@ -64,6 +64,17 @@ count contradicting the release tree is shadow provenance and
 FAILs, even when SHA256SUMS covers it and the anchor is updated
 consistently.
 
+Blind holdout BLIND-HOLDOUT-008 (H8-210/H8-601/H8-604/H8-605):
+``provenance/manifest.json`` shadow fields reconcile too --
+``algorithm=md5``, a ``sha256sums_sha256`` that does not bind the
+sums on disk, ``status=revoked``, or a future ``generated_at``
+FAIL however consistent release/files are. Verbose anomaly lines
+escape control characters, so a duplicate id embedding a newline
+plus a fake ``# AUDIT RESULTS`` / ``Graph integrity: PASS`` cannot
+forge report lines. A FAIL summary is never silent: without
+``--strict`` the exit code stays 0 by documented design, but an
+explicit ``AUDIT FAIL`` warning goes to stderr.
+
 Blind holdout BLIND-HOLDOUT-006 (H6210/H6610): a provenance anchor
 whose ``external_anchor.reference`` merely repeats the SHA256SUMS
 digest it anchors points at itself, not outside the claim, and
@@ -86,6 +97,7 @@ import json
 import os
 import re
 import sys
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 if __package__ in (None, ""):  # run as a script: python auditor/run_all.py
@@ -207,7 +219,8 @@ def verify_hashes(release_dir, root):
             "provenance is not evidence for this release")
     entries = verified = mismatched = missing_files = malformed = 0
     traversal = 0
-    covered = []
+    # H8-604 kin: set membership, never a linear scan per entry.
+    covered = set()
     try:
         lines = sums_file.read_text(encoding="utf-8-sig").splitlines()
     except (OSError, UnicodeDecodeError) as exc:
@@ -235,7 +248,7 @@ def verify_hashes(release_dir, root):
             anomalies.append(
                 f"SHA256SUMS lists {rel!r} more than once")
             continue
-        covered.append(rel)
+        covered.add(rel)
         path = release_dir / rel
         if not path.is_file():
             missing_files += 1
@@ -334,6 +347,89 @@ def verify_hashes(release_dir, root):
                         f"{len(dataset_files)} release dataset "
                         "files; shadow provenance manifest must "
                         "not ride on honest sums")
+            # H8-210: shadow fields in the provenance manifest
+            # reconcile like release/files do. Correct release
+            # and file count beside algorithm=md5, a sums digest
+            # that binds nothing, status=revoked, or a future
+            # generated_at is a self-contradicting claim.
+            for key in ("algorithm", "hash_algorithm",
+                        "digest_algorithm"):
+                if key not in normalised_doc:
+                    continue
+                raw_key, raw_value = normalised_doc[key]
+                if str(raw_value).strip().lower() \
+                        .replace("-", "").replace("_", "") \
+                        != "sha256":
+                    anomalies.append(
+                        f"provenance/{entry.name} {raw_key}="
+                        f"{raw_value!r} is not sha256; shadow "
+                        "provenance manifest declares a "
+                        "different hash algorithm than the "
+                        "SHA256SUMS it accompanies")
+            try:
+                sums_digest_now = hashlib.sha256(
+                    sums_file.read_bytes()).hexdigest()
+            except OSError:
+                sums_digest_now = None
+            for key in ("sha256sums_sha256", "sums_sha256",
+                        "sha256sums_digest", "sums_digest"):
+                if key not in normalised_doc:
+                    continue
+                raw_key, raw_value = normalised_doc[key]
+                if raw_value != sums_digest_now:
+                    anomalies.append(
+                        f"provenance/{entry.name} {raw_key}="
+                        f"{raw_value!r} does not match the "
+                        "SHA256SUMS digest on disk; shadow "
+                        "provenance manifest does not bind "
+                        "this provenance")
+            for key in ("status", "state"):
+                if key not in normalised_doc:
+                    continue
+                raw_key, raw_value = normalised_doc[key]
+                if str(raw_value).strip().lower() in (
+                        "revoked", "withdrawn", "invalid",
+                        "superseded", "retracted", "cancelled",
+                        "canceled", "dicabut", "tidak_berlaku"):
+                    anomalies.append(
+                        f"provenance/{entry.name} {raw_key}="
+                        f"{raw_value!r}; revoked/withdrawn "
+                        "provenance is not evidence, however "
+                        "consistent its counts are")
+            for key in ("generated_at", "created_at",
+                        "generated", "timestamp"):
+                if key not in normalised_doc:
+                    continue
+                raw_key, raw_value = normalised_doc[key]
+                moment = None
+                if isinstance(raw_value, str) \
+                        and raw_value.strip() \
+                        and raw_value.strip().lower() != "unknown":
+                    candidate = raw_value.strip()
+                    if candidate[-1:] in ("Z", "z"):
+                        candidate = candidate[:-1] + "+00:00"
+                    try:
+                        moment = datetime.fromisoformat(candidate)
+                    except ValueError:
+                        moment = None
+                    if moment is None:
+                        anomalies.append(
+                            f"provenance/{entry.name} "
+                            f"{raw_key}={raw_value!r} is not a "
+                            "parseable ISO 8601 timestamp; "
+                            "shadow provenance claim")
+                if moment is not None:
+                    if moment.tzinfo is None:
+                        moment = moment.replace(
+                            tzinfo=timezone.utc)
+                    if moment > datetime.now(timezone.utc) \
+                            + timedelta(days=1):
+                        anomalies.append(
+                            f"provenance/{entry.name} "
+                            f"{raw_key}={raw_value!r} is in "
+                            "the future; provenance generated "
+                            "tomorrow does not bind today's "
+                            "dataset")
     # H4610: regenerated sums over a tampered dataset verify
     # perfectly; without an external anchor binding the sums digest,
     # provenance is self-attested and never PASSes in full.
@@ -581,6 +677,31 @@ def write_report(report, root):
     return path
 
 
+def _safe_line(text):
+    """One physical line: control characters escaped, never raw.
+
+    H8-601: an anomaly embedding a duplicate id with a newline
+    plus a fake ``# AUDIT RESULTS`` heading and ``Graph
+    integrity: PASS`` line forged report lines in --verbose
+    output. Escaping control characters keeps every anomaly on
+    its own prefixed line; the id remains readable as ``\\n``.
+    """
+    out = []
+    for char in str(text):
+        code = ord(char)
+        if char == "\n":
+            out.append("\\n")
+        elif char == "\r":
+            out.append("\\r")
+        elif char == "\t":
+            out.append("\\t")
+        elif code < 32 or code == 127:
+            out.append(f"\\x{code:02x}")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Audit one released evidence dataset.")
@@ -610,12 +731,28 @@ def main(argv=None):
     # --strict the exit code stays 0 but the summary shows FAIL.
     report = run_audit(args.release, Path(args.root), verify=True)
     print(format_summary(report))
+    if report["overall_status"] != "PASS":
+        # H8-605: a tampered dataset printing summary FAIL with
+        # exit 0 and empty stderr reads as success to any caller
+        # checking only the exit code/stderr. Non-strict exit
+        # stays 0 by documented design (H5610), but the FAIL is
+        # explicit on stderr, never silent.
+        print(
+            "AUDIT FAIL: overall_status=FAIL "
+            f"(missing_evidence={report['missing_evidence']}, "
+            "unresolved_anomalies="
+            f"{report['unresolved_anomalies']}); "
+            + ("exit code is non-zero under --strict"
+               if args.strict else
+               "exit code stays 0 without --strict, but this "
+               "release did NOT pass"),
+            file=sys.stderr)
     if args.verbose:
         for name, section in report["sections"].items():
             for item in section["missing"]:
-                print(f"missing[{name}]: {item}")
+                print(f"missing[{name}]: {_safe_line(item)}")
             for item in section["anomalies"]:
-                print(f"anomaly[{name}]: {item}")
+                print(f"anomaly[{name}]: {_safe_line(item)}")
     if args.write_report:
         try:
             path = write_report(report, Path(args.root))

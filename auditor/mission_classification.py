@@ -21,6 +21,12 @@ Rules here are deliberately conservative:
   failure mention with no pass mention, and ``"unknown"`` otherwise —
   including notes that mention both (mixed evidence is unknown, never
   resolved in favour of PASS).
+
+Blind holdout BLIND-HOLDOUT-008 (H8-602/H8-603/H8-606): a hedged
+pass is not a pass -- "belum tentu lulus" (not necessarily
+passed), "nyaris lulus" (nearly passed), and "LULUS bersyarat"
+(conditional pass) record no unqualified outcome, so acceptance
+is ``"unknown"`` and the note-marked flag stays false.
 """
 
 from __future__ import annotations
@@ -57,6 +63,20 @@ NEGATED_PASS_RE = re.compile(
 NEGATED_FAIL_RE = re.compile(
     r"\b(?:tidak|belum|bukan|tak|nggak|enggak|not|never|no)\b"
     + _AUX + r"\s+(?:fail|failed|failure|gagal)\b", re.I)
+# H8-602/H8-603/H8-606: hedged/qualified pass mentions. The hedge
+# must attach to the pass token itself (auxiliaries only between),
+# so "hampir semua tes lulus" (almost all tests passed) and
+# "lulus tanpa syarat" (unconditional pass) are not hedged.
+HEDGED_PASS_RE = re.compile(
+    r"\b(?:belum|tidak|tak)\s+(?:tentu|pasti|jelas)\b" + _AUX
+    + r"\s+(?:pass|passed|lulus)\b"
+    r"|\b(?:nyaris|hampir|almost|nearly|mungkin|barangkali|"
+    r"sepertinya|diduga|maybe|perhaps|probably)\b"
+    + r"(?:\s+(?:saja|juga|jadi))?\s+(?:pass|passed|lulus)\b"
+    r"|\b(?:pass|passed|lulus)\b\s+(?:bersyarat|"
+    r"dengan\s+syarat|conditional(?:ly)?|"
+    r"with\s+conditions?)\b"
+    r"|\bconditional(?:ly)?\s+(?:pass|passed)\b", re.I)
 
 
 def classify_note(text, status):
@@ -73,14 +93,18 @@ def classify_note(text, status):
     mentioned = bool(INDEP_MENTION_RE.search(text))
     negated_pass = bool(NEGATED_PASS_RE.search(text))
     negated_fail = bool(NEGATED_FAIL_RE.search(text))
-    # Judge pass/fail mentions only outside negated spans, so the
-    # LULUS inside "tidak lulus" cannot win over its negation.
-    cleaned = NEGATED_FAIL_RE.sub(
-        " ", NEGATED_PASS_RE.sub(" ", text))
+    hedged_pass = bool(HEDGED_PASS_RE.search(text))
+    # Judge pass/fail mentions only outside negated/hedged spans,
+    # so the LULUS inside "tidak lulus" or "nyaris lulus" cannot
+    # win over its qualifier.
+    cleaned = HEDGED_PASS_RE.sub(
+        " ", NEGATED_FAIL_RE.sub(
+            " ", NEGATED_PASS_RE.sub(" ", text)))
     has_pass = bool(PASS_RE.search(cleaned))
     has_fail = bool(FAIL_RE.search(cleaned)) or negated_pass
 
-    if has_pass and not has_fail and not negated_fail:
+    if has_pass and not has_fail and not negated_fail \
+            and not hedged_pass:
         acceptance = "true"
     elif has_fail and not has_pass:
         acceptance = "false"
@@ -92,7 +116,8 @@ def classify_note(text, status):
     # A failed re-grade can never count: any failure mention in the
     # note disqualifies the note-marked verification flag.
     note_marked = bool(mentioned and status == "completed"
-                       and not has_fail and not negated_fail)
+                       and not has_fail and not negated_fail
+                       and not hedged_pass)
 
     if note_marked:
         level = "note_marked_independent_verification"

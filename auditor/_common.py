@@ -59,6 +59,12 @@ snake_case twins. Shadow datasets are matched case-insensitively
 (``nodes.JSON`` beside ``nodes.csv``). An oversized CSV field is a
 clean FAIL, never a ``csv.Error`` crash.
 
+Blind holdout BLIND-HOLDOUT-008 (H8-204/H8-205): a ``commit:<sha>``
+prefix does not launder a self-referencing anchor either, and a
+local reference (``file:///tmp/...``, a filesystem path, a loopback
+URL) is not an external publication however correct its digest --
+the anchor must point outside the machine that made the claim.
+
 External anchor (H4201/H4208/H4610): a self-attested manifest or
 SHA256SUMS can never prove its own authenticity offline -- an
 invented 40-hex SHA is indistinguishable from a real one. The honest
@@ -677,16 +683,42 @@ def _reference_core(reference):
     H7-207: ``sha256:<own digest>`` points at itself exactly like
     the bare digest does; a scheme/label prefix
     (``sha256:``, ``digest=`` ...) does not launder self-reference
-    into external publication.
+    into external publication. H8-204: ``commit:<claimed sha>``
+    is the same self-reference with a git label.
     """
     text = str(reference).strip().strip("<>[]()\"'").lower()
     while True:
         stripped = re.sub(
-            r"^(?:sha-?256|sha-?512|sha-?1|digest|hash|anchor|"
-            r"reference|ref)[:=/\s-]+", "", text)
+            r"^(?:sha-?256|sha-?512|sha-?1|sha|digest|hash|anchor|"
+            r"reference|ref|commit|git[-_ ]?commit|git|revision|"
+            r"rev|tree|blob|object)[:=/\s-]+", "", text)
         if stripped == text:
             return text.strip("/. ")
         text = stripped
+
+
+def _is_local_reference(reference):
+    """True when an anchor reference points at the local machine.
+
+    H8-205: ``file:///tmp/anchor.txt`` with a correct digest is
+    still not an external publication -- it names a file on the
+    same machine that made the claim, exactly like a bare path or
+    a loopback URL. Plain labels and remote URLs/SSH remotes are
+    not local by this check (their publication remains
+    unverifiable offline, as documented).
+    """
+    text = str(reference).strip()
+    lowered = text.lower()
+    if lowered.startswith(("file:", "file://")):
+        return True
+    if text.startswith(("/", "\\", "./", "../", "~/")) \
+            or text in (".", "..", "~") \
+            or re.match(r"^[A-Za-z]:([\\/]|$)", text):
+        return True
+    return bool(re.match(
+        r"^[a-z][a-z0-9+.-]*://"
+        r"(?:localhost|127(?:\.\d{1,3}){3}|0\.0\.0\.0|\[::1\])"
+        r"(?::\d+)?(?:[/?#]|$)", lowered))
 
 
 def validate_external_anchor(anchor, expected_digest,
@@ -713,8 +745,26 @@ def validate_external_anchor(anchor, expected_digest,
         problems.append(
             "external_anchor.reference is missing or too short to "
             f"identify an external publication: {reference!r}")
+    elif _is_local_reference(reference):
+        # H8-205: a local file/path/loopback reference is not an
+        # external publication, however correct its digest.
+        problems.append(
+            "external_anchor.reference is a local reference "
+            f"({reference!r}); an anchor must point to an "
+            "external publication, not a file or loopback "
+            "address on the claiming machine")
     elif _reference_core(reference) in {
-            _reference_core(r) for r in forbidden_references}:
+            _reference_core(r) for r in forbidden_references} or (
+            not re.match(r"https?://", reference.strip(),
+                         re.IGNORECASE)
+            and any(
+                len(core) >= 8 and re.search(
+                    r"(?<![0-9a-f])" + re.escape(core) +
+                    r"(?![0-9a-f])", reference.strip().lower())
+                for core in (_reference_core(r)
+                             for r in forbidden_references))):
+        # H8-204: "commit:<sha>" (or any non-URL label embedding
+        # the claimed SHA as a token) repeats the claim itself.
         problems.append(
             "external_anchor.reference merely repeats a claimed "
             "commit SHA; an anchor must point outside the claim")

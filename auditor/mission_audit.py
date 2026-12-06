@@ -18,27 +18,74 @@ recorded ``false`` (a verified-success claim its own acceptance
 evidence refutes; completed + acceptance-false without the
 verification claim remains an honest, if poor, record), and
 ``autonomous=true`` beside a positive intervention count.
+
+Blind holdout BLIND-HOLDOUT-008 (H8-105/H8-106/H8-109): shadow
+fields reconcile within one mission record --
+``verification_level=note_marked_independent_verification``
+beside ``note_marked_independent_verification=false`` (or the
+reverse), a ``started`` date in the future beside a completed
+status, and contradictory status aliases (``status=completed``
+beside ``final_status=failed``) are anomalies, never silent
+metrics on the convenient field.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 try:
     from ._common import (case_variant_groups, control_id_anomaly,
-                          field, load_domain, parse_bool, parse_count,
-                          rate, result)
+                          field, load_domain,
+                          normalize_key_name, parse_bool,
+                          parse_count, rate, result)
 except ImportError:  # pragma: no cover
     from _common import (case_variant_groups, control_id_anomaly,
-                         field, load_domain, parse_bool, parse_count,
-                         rate, result)
+                         field, load_domain, normalize_key_name,
+                         parse_bool, parse_count, rate, result)
 
 COMPLETED = {"completed", "complete", "done", "finished", "succeeded",
              "success"}
 FAILED = {"failed", "failure", "error", "aborted", "cancelled", "canceled"}
 UNKNOWN = {"unknown", "pending", "running", "in_progress", "in-progress",
            "blocked", ""}
+
+STATUS_ALIASES = ("status", "final_status", "outcome", "state")
+
+
+def _status_category(value):
+    text = str(value).strip().lower()
+    if text in COMPLETED:
+        return "completed"
+    if text in FAILED:
+        return "failed"
+    if text in UNKNOWN:
+        return "unknown"
+    return f"unrecognised:{text}"
+
+
+def _parse_started(value):
+    """ISO date/datetime as aware UTC datetime, or None.
+
+    ``unknown``/absent returns None (not recorded, as in r9);
+    naive values are read as UTC, stated like elsewhere.
+    """
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text or text.lower() == "unknown":
+        return None
+    candidate = text
+    if candidate[-1:] in ("Z", "z"):
+        candidate = candidate[:-1] + "+00:00"
+    try:
+        moment = datetime.fromisoformat(candidate)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
 
 
 def audit_missions(release_dir):
@@ -94,6 +141,40 @@ def audit_missions(release_dir):
                 f"mission {mission_id} has unrecognised status: "
                 f"{status_raw!r}")
 
+        # H8-109: every status alias present in the record must
+        # agree; status=completed beside final_status=failed is
+        # two outcomes for one mission, and reading the first
+        # alias silently picks the convenient one.
+        normalised_record = {normalize_key_name(k): v
+                             for k, v in record.items()}
+        alias_values = {
+            alias: normalised_record[alias]
+            for alias in STATUS_ALIASES
+            if alias in normalised_record
+            and str(normalised_record[alias]).strip() != ""}
+        alias_categories = {_status_category(v)
+                            for v in alias_values.values()}
+        if len(alias_categories) > 1:
+            anomalies.append(
+                f"mission {mission_id} has contradictory status "
+                "aliases: "
+                + ", ".join(f"{k}={v!r}" for k, v in
+                            sorted(alias_values.items()))
+                + "; one mission, two recorded outcomes")
+
+        # H8-106: a mission that starts in 2999 has not run,
+        # whatever its status claims. One day of clock skew is
+        # tolerated, mirroring the timestamp rules elsewhere.
+        started_raw = field(record, "started", "started_at",
+                            "start_date", "began", "start")
+        started_moment = _parse_started(started_raw)
+        if started_moment is not None and started_moment > \
+                datetime.now(timezone.utc) + timedelta(days=1):
+            anomalies.append(
+                f"mission {mission_id} started={started_raw!r} "
+                "is in the future; a mission that has not "
+                "started cannot be completed evidence")
+
         marked = parse_bool(field(
             record, "note_marked_independent_verification",
             # Legacy r1 column name, accepted on input only; reported
@@ -109,6 +190,27 @@ def audit_missions(release_dir):
         level = field(record, "verification_level")
         if level is not None:
             verification_levels[str(level)] += 1
+            # H8-105: verification_level and the note-marked flag
+            # are two spellings of one claim and must agree.
+            level_text = str(level).strip().lower()
+            if level_text == \
+                    "note_marked_independent_verification" \
+                    and marked is not True:
+                anomalies.append(
+                    f"mission {mission_id} verification_level="
+                    "note_marked_independent_verification but "
+                    "note_marked_independent_verification="
+                    f"{marked!r}; verification claim contradicted "
+                    "by its own flag")
+            elif marked is True and level_text in (
+                    "self_reported", "unknown", "none",
+                    "not_verified", "unverified"):
+                anomalies.append(
+                    f"mission {mission_id} "
+                    "note_marked_independent_verification=true "
+                    f"but verification_level={level!r}; "
+                    "verification claim contradicted by its "
+                    "own level")
 
         acc = parse_bool(field(record, "acceptance_test_passed",
                                "acceptance_passed"))

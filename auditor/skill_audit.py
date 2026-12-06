@@ -61,6 +61,16 @@ its structure; at least one independent event is required
 evidence. Skill ids differing only by case/whitespace are likewise
 duplicate identities.
 
+Blind holdout BLIND-HOLDOUT-008 (H8-101/H8-102/H8-110): shadow
+fields in the same record are reconciled, never ignored -- a
+non-string skill/event id (integer ``123`` beside string ``"123"``)
+is type-confused identity, an ``independent_regrade`` whose own
+``independence``/``grader_id``/``blind`` fields say self-graded is
+a contradiction and never counts as independent evidence, and an
+``evaluated_at`` predating the program era (2020, mirroring the
+security manifest rule) is stale evidence that never wins
+deduplication.
+
 A skill-audit ``PASS`` is a statement about the structural validity
 of the released dataset only (records present and readable, ids
 present, scores within 0-100, recognised ``event_kind``, valid
@@ -79,10 +89,12 @@ from pathlib import Path
 
 try:
     from ._common import (case_variant_groups, control_id_anomaly,
-                          field, load_domain, parse_number, result)
+                          field, load_domain, parse_bool,
+                          parse_number, result)
 except ImportError:  # pragma: no cover
     from _common import (case_variant_groups, control_id_anomaly,
-                         field, load_domain, parse_number, result)
+                         field, load_domain, parse_bool,
+                         parse_number, result)
 
 # Fixed reporting buckets over the 0-100 score scale.
 BUCKETS = ((0, 50), (50, 70), (70, 80), (80, 90), (90, 100))
@@ -94,6 +106,24 @@ NON_INDEPENDENT_KINDS = {"team_internal_regrade", "self_adversarial_regrade",
                          "self_regrade", "provisional"}
 
 UNKNOWN_EVALUATED_AT = "unknown"
+
+# H8-110: a re-grade dated before the program era (mirroring
+# security_audit.EARLIEST_PLAUSIBLE_SCAN) describes no evaluation
+# this program performed.
+EARLIEST_PLAUSIBLE_EVALUATION = datetime(
+    2020, 1, 1, tzinfo=timezone.utc)
+
+# H8-102: shadow-field values that contradict an independent
+# event_kind in the same record.
+_SELF_INDEPENDENCE_VALUES = {
+    "self", "self_regrade", "self-graded", "self_graded",
+    "non_independent", "non-independent", "not_independent",
+    "team_internal", "team_internal_regrade", "internal",
+    "provisional", "provisional_self_regrade",
+    "self_adversarial_regrade", "author", "same", "own"}
+_SELF_GRADER_VALUES = {
+    "self", "author", "same", "own", "team", "internal",
+    "self_grader", "the_author"}
 
 POLICY_TIMESTAMP = (
     "latest independent event per skill by evaluated_at (ISO 8601, "
@@ -246,6 +276,16 @@ def audit_skills(release_dir):
         if skill_id is None:
             anomalies.append(f"skill record #{index} has no id/name")
         else:
+            if not isinstance(skill_id, str):
+                # H8-101: integer 123 beside string "123" is one
+                # identity to str() coercion and two to typed
+                # readers; non-string ids are type-confused
+                # identity evidence (graph H6607 kin).
+                anomalies.append(
+                    f"skill record #{index} id is not a string: "
+                    f"{skill_id!r} ({type(skill_id).__name__}); "
+                    "non-string skill ids are type-confused "
+                    "identity evidence")
             ids.append(str(skill_id))
             # H7-603: newline+heading in a skill id is report
             # injection, like graph/security ids.
@@ -253,6 +293,13 @@ def audit_skills(release_dir):
             if control:
                 anomalies.append(control)
         event_id_raw = field(record, "event_id")
+        if event_id_raw is not None and \
+                not isinstance(event_id_raw, str):
+            anomalies.append(
+                f"skill record #{index} event_id is not a "
+                f"string: {event_id_raw!r} "
+                f"({type(event_id_raw).__name__}); non-string "
+                "event ids are type-confused identity evidence")
         event_id = str(event_id_raw) if event_id_raw is not None else ""
         if event_id:
             event_ids.append(event_id)
@@ -297,6 +344,25 @@ def audit_skills(release_dir):
                 f"{event_id or index!r} evaluated_at "
                 f"{evaluated_raw!r} is in the future; a re-grade "
                 "that has not happened cannot win deduplication")
+        if timestamp_status == "valid" and moment < \
+                EARLIEST_PLAUSIBLE_EVALUATION:
+            # H8-110: a 1970 re-grade predates the program, the
+            # skills, and the rubric; excluded from deduplication
+            # exactly like a future/invalid timestamp.
+            timestamp_status = "prehistoric"
+            invalid_timestamp_events.append({
+                "event_id": event_id or None,
+                "skill_id": str(skill_id) if skill_id is not None else None,
+                "evaluated_at": str(evaluated_raw),
+                "error": "prehistoric_timestamp",
+            })
+            anomalies.append(
+                f"prehistoric_timestamp: skill {skill_id!r} event "
+                f"{event_id or index!r} evaluated_at "
+                f"{evaluated_raw!r} predates the program era "
+                "(2020); a stale re-grade is not current "
+                "independent evidence and cannot win "
+                "deduplication")
         sequence_raw = field(record, "sequence")
         if sequence_raw is not None and \
                 _parse_sequence(sequence_raw) is None:
@@ -321,7 +387,39 @@ def audit_skills(release_dir):
                          "independence")
         kind = str(kind_raw).strip().lower() if kind_raw is not None else ""
         kinds[kind or "unknown"] += 1
+        # H8-102: shadow fields in the same record reconcile
+        # against event_kind. An "independent_regrade" whose
+        # independence/grader_id say self (or a "blind_regrade"
+        # recorded blind=false) contradicts itself; it is never
+        # counted as independent evidence.
+        contradiction = []
         if kind in INDEPENDENT_KINDS:
+            independence_raw = field(record, "independence")
+            if independence_raw is not None and str(
+                    independence_raw).strip().lower() in \
+                    _SELF_INDEPENDENCE_VALUES:
+                contradiction.append(
+                    f"independence={independence_raw!r}")
+            grader_raw = field(record, "grader_id", "grader",
+                               "evaluator_id")
+            if grader_raw is not None and str(
+                    grader_raw).strip().lower() in \
+                    _SELF_GRADER_VALUES:
+                contradiction.append(f"grader_id={grader_raw!r}")
+            blind_raw = field(record, "blind", "is_blind",
+                              "blinded")
+            if kind == "blind_regrade" and \
+                    parse_bool(blind_raw) is False:
+                contradiction.append(f"blind={blind_raw!r}")
+            if contradiction:
+                anomalies.append(
+                    f"skill {skill_id!r} event "
+                    f"{event_id or index!r} event_kind={kind!r} "
+                    "contradicted by shadow field(s) "
+                    + ", ".join(contradiction)
+                    + "; self-graded evidence must not count as "
+                    "independent")
+        if kind in INDEPENDENT_KINDS and not contradiction:
             independent_scores.append(score)
             if timestamp_status == "valid":
                 n_with_evaluated_at += 1
@@ -331,7 +429,8 @@ def audit_skills(release_dir):
                 n_invalid_timestamp += 1
             if skill_id is not None:
                 independent_skills.add(str(skill_id))
-                if timestamp_status not in ("invalid", "future"):
+                if timestamp_status not in ("invalid", "future",
+                                            "prehistoric"):
                     independent_candidates.setdefault(
                         str(skill_id), []).append({
                             "score": score,
@@ -342,7 +441,7 @@ def audit_skills(release_dir):
                             "event_id": event_id,
                             "file_index": index,
                         })
-        elif kind in NON_INDEPENDENT_KINDS:
+        elif kind in NON_INDEPENDENT_KINDS or contradiction:
             non_independent_scores.append(score)
             if skill_id is not None:
                 non_independent_skills.add(str(skill_id))
