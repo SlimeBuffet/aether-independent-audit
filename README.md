@@ -5,7 +5,7 @@ value: find the evidence release it refers to, run the auditor against
 that release, and compare the recomputed metrics with the claim.
 
 ```bash
-python auditor/run_all.py --release 2026-12-06-r9 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r10 --verify-hashes --strict
 ```
 
 A `PASS` line means the defined checks succeeded on the released
@@ -41,19 +41,20 @@ Out of scope:
 
 ## Current evidence release
 
-The current evidence release is **2026-12-06-r9**, under
-`datasets/releases/2026-12-06-r9/`. Rilis bukti lokal tersanitasi
+The current evidence release is **2026-12-06-r10**, under
+`datasets/releases/2026-12-06-r10/`. Rilis bukti lokal tersanitasi
 (Bahasa Indonesia; tidak diterbitkan/dikirim). Dataset dibawa dari
-r8 (dinyatakan di `RELEASE_NOTES.md` r9); snapshot r1–r8 tidak
-diubah. r9 menyelesaikan Holdout 007 dan merilis baseline konsisten
-(evaluator P0): manifest/provenance tanpa jangkar eksternal
-**FAIL disengaja** (Evidence integrity FAIL, 27 anomali), bukan
-PASS self-attested. Isi baru: ringkasan Blind Holdout 007
-(20/60 = 33,3% terdeteksi awal, FP 0/12; manifest/provenance
-0/10 terdeteksi), rerun berlabel KNOWN_HOLDOUT_REGRESSION_RESULT
-60/60 — bukan bukti generalisasi. Kalibrasi v2 dibawa dari r8,
-belum divalidasi evaluator independen berbeda. Scan segar
-3 repo lokal 493/493 berkas terpin commit SHA, pola generik saja,
+r9 (dinyatakan di `RELEASE_NOTES.md` r10); snapshot r1–r9 tidak
+diubah. r10 mencatat Holdout 008 dan kalibrasi gold: manifest/
+provenance tanpa jangkar eksternal **FAIL disengaja** (Evidence
+integrity FAIL, 27 anomali), bukan PASS self-attested. Isi baru:
+ringkasan Blind Holdout 008 (11/60 = 18,3% terdeteksi awal,
+FP 0/12; mutasi auditor 0/10, injeksi brief 0/10), rerun berlabel
+KNOWN_HOLDOUT_REGRESSION_RESULT 60/60 — bukan bukti generalisasi;
+ringkasan kalibrasi gold 001 (agreement 48/48 ICC 0,998, accuracy
+MAE 3,3–3,5 bias +1,6–1,9, false-pass gate bersama — agreement
+bukan accuracy, bukan validasi independen). Scan segar 3 repo
+lokal 557/557 berkas terpin commit SHA, pola generik saja,
 deny-term privat tidak dibuka. S1=3/S2=6/S3=3 tetap terbuka,
 S1-a sebagian (3 NOT_RUN). PASS berarti cek terdefinisi lulus
 pada record yang dirilis, bukan klaim kompetensi/keamanan/
@@ -72,16 +73,16 @@ Requirements: Python 3.10 or newer. No third-party packages.
 python -m unittest discover -s tests -v
 
 # Audit the current evidence release, verifying file hashes
-python auditor/run_all.py --release 2026-12-06-r9 --verify-hashes --strict
+python auditor/run_all.py --release 2026-12-06-r10 --verify-hashes --strict
 
-# Also write the full metrics report to reports/2026-12-06-r9/metrics.json
-python auditor/run_all.py --release 2026-12-06-r9 --verify-hashes --strict --write-report
+# Also write the full metrics report to reports/2026-12-06-r10/metrics.json
+python auditor/run_all.py --release 2026-12-06-r10 --verify-hashes --strict --write-report
 
 # List every missing item and unresolved anomaly
-python auditor/run_all.py --release 2026-12-06-r9 --verify-hashes --strict --verbose
+python auditor/run_all.py --release 2026-12-06-r10 --verify-hashes --strict --verbose
 ```
 
-Actual output for release 2026-12-06-r9 (honest FAILs remain:
+Actual output for release 2026-12-06-r10 (honest FAILs remain:
 graph orphans, 3 toolkit NOT_RUN cases, unrecorded historical
 mission fields, 12 open threat-review findings, and no external
 anchor for the scan manifest/provenance):
@@ -170,7 +171,7 @@ and the scores themselves are reported, not endorsed.
 Note: the repository-root `provenance/` directory is the r1
 (2026-12-06) manifest, kept unchanged. The current release carries
 its own manifest at
-`datasets/releases/2026-12-06-r9/provenance/SHA256SUMS`.
+`datasets/releases/2026-12-06-r10/provenance/SHA256SUMS`.
 
 Each release is a fixed snapshot. `provenance/SHA256SUMS` lists the
 SHA-256 hash of every released file, with paths relative to the
@@ -203,6 +204,7 @@ place. See [AUDIT_POLICY.md](AUDIT_POLICY.md).
 | 2026-12-06 | 2026-12-06-r2 | Correction release after external evaluation (70/100): metric rename, separated skill statistics, unsummed toolkit aggregates, full security rescan. |
 | 2026-12-06 | 2026-12-06-r3 | Correction release after external evaluation of r2 (74/100): `evaluated_at`-based skill deduplication with explicit basis labelling (`file-order-labeled` while evaluation times are unrecorded), explicit mission-metric and Skill PASS definitions. |
 | 2026-12-06 | 2026-12-06-r4 | Correction release after external evaluation of r3 (76/100): security auditor validates `manifest.release` + per-repository `commit_shas` (stale manifest FAILs; r3 shipped the r2 manifest), fresh scan 178/178 files, 0 open findings, regression tests for stale/unpinned manifests. |
+| 2026-12-06 | 2026-12-06-r10 | Holdout 008 (11/60 = 18,3% awal, FP 0/12) + kalibrasi gold (agreement 48/48, accuracy MAE 3,3–3,5, false-pass bersama): Evidence FAIL tanpa jangkar eksternal, 27 anomali, scan segar 557/557, dataset dibawa r9. |
 | 2026-12-06 | 2026-12-06-r9 | Selesaikan Holdout 007 (20/60 = 33,3% awal, FP 0/12) + rilis konsisten evaluator P0: Evidence FAIL tanpa jangkar eksternal, 27 anomali, scan segar 493/493, dataset dibawa r8. |
 | 2026-12-06 | 2026-12-06-r8 | Baseline konsisten berikutnya (evaluator P1): ringkasan Holdout 005/006, kalibrasi v2 + ICC CI, Evidence FAIL tanpa jangkar eksternal, 27 anomali, scan segar 428/428, dataset dibawa r7. |
 | 2026-12-06 | 2026-12-06-r7 | Baseline konsisten evaluator P0: Evidence FAIL tanpa jangkar eksternal, 27 anomali, ringkasan Holdout 003/004, kalibrasi D02/D04/D17, scan segar 366/366, dataset dibawa r6. |

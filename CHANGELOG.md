@@ -1,5 +1,30 @@
 # Changelog
 
+## 2026-12-06-r10
+
+Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).
+Snapshot r1–r9 tidak diubah. Dataset dibawa dari r9 dan dinyatakan
+eksplisit di `RELEASE_NOTES.md` r10.
+
+- Holdout 008 + kalibrasi gold: status jangkar eksternal TIDAK ADA —
+  manifest scan tanpa `external_anchor` dan provenance tanpa
+  `anchor.json` FAIL disengaja. Auditor r10: Evidence integrity
+  FAIL, 27 anomali.
+- Ringkasan Blind Holdout 008 (11/60 = 18,3% awal, FP 0/12; mutasi
+  auditor 0/10, injeksi brief 0/10); rerun
+  KNOWN_HOLDOUT_REGRESSION_RESULT 60/60, bukan generalisasi
+  (`quality/holdout_008_summary.json`).
+- Kalibrasi gold 001: agreement 48/48 ICC 0,998, accuracy MAE
+  3,3–3,5 bias +1,6–1,9, kedua evaluator false-pass gate sama;
+  agreement bukan accuracy, bukan validasi independen
+  (`quality/calibration_gold_001.json`).
+- Scan segar 3 repo lokal 557/557 berkas (pola generik; deny-term
+  privat tidak dibuka), manifest terpin commit SHA, provenance
+  SHA256SUMS 45 entri mencakup 46 berkas dataset, tanpa anchor.
+- Sisa FAIL jujur: Graph (4 orphan), Toolkit (3 NOT_RUN), Mission
+  (field historis), Security (12 terbuka + tanpa jangkar), Evidence
+  (tanpa anchor.json); 27 anomali. M0, plafon 94, HOLD, E2.
+
 ## 2026-12-06-r9
 
 Rilis bukti lokal tersanitasi (Bahasa Indonesia; tidak diterbitkan/dikirim).
