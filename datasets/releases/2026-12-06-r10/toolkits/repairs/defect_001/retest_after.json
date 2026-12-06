@@ -1,0 +1,25 @@
+{
+  "lint_array_of_ref_money_float": {
+    "finding": "money-float warning at [].total",
+    "exit_code": 0,
+    "exit_code_with_fail_on_warn": 1
+  },
+  "diff_array_of_ref": {
+    "findings": [
+      "response-property-removed [].nama",
+      "response-property-type-changed [].id integer->string"
+    ],
+    "exit_code": 1
+  },
+  "tests": {
+    "run": 13,
+    "passed": 13,
+    "exit_code": 0
+  },
+  "old_tests_against_new_code": {
+    "run": 3,
+    "passed": 3
+  },
+  "extra_fixtures_recorded": "array-of-array money float, $ref-to-array removal, allOf type change, nullable widening, media-type removal, array->object, identical spec clean, recursive schema terminates",
+  "regrade_after": "unknown (no independent re-grade after repair recorded; fix report states final score is for the next independent re-grade)"
+}
