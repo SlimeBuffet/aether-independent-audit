@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 env:
-  RELEASE: "2026-12-06-r9"
+  RELEASE: "2026-12-06-r10"
 
 jobs:
   validate:
