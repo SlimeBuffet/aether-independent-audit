@@ -1,0 +1,66 @@
+{
+  "release": "2026-12-06-r10",
+  "label": "kalibrasi instrumen rubrik v2, bukan penilaian kompetensi; skor belum comparable untuk ranking/alokasi",
+  "divisi": [
+    "D02 QA",
+    "D04 Cyber",
+    "D17 Backend"
+  ],
+  "kriteria": 16,
+  "sel_kriteria": 48,
+  "evaluator_buta": 2,
+  "rubrik": "v2 berband eksplisit + jangkar artefak nyata, dibekukan+hash sebelum skor (2026-12-06 05:35 WIB)",
+  "kesepakatan_per_kriteria": {
+    "selisih_le_5": "46/48 (95,8%)",
+    "selisih_6_10": "2/48",
+    "selisih_gt_10": "0/48",
+    "selisih_maks": 8
+  },
+  "mad": 1.4375,
+  "bias_bertanda_A_minus_B": -0.23,
+  "icc": {
+    "model": "ICC(2,1) two-way random effects, absolute agreement, single measure (Shrout-Fleiss/McGraw-Wong); ICC(2,k) average of k=2 raters",
+    "n_sel": 48,
+    "k_evaluator": 2,
+    "MSR": 373.66,
+    "MSC": 1.26,
+    "MSE": 2.66,
+    "icc_2_1": 0.986,
+    "icc_2_1_ci95": [
+      0.9752,
+      0.9921
+    ],
+    "icc_2_k": 0.9929,
+    "ci_metode": "McGraw & Wong F-based, df Satterthwaite; dihitung ulang dari 48 sel mentah saat pembangunan r8"
+  },
+  "adjudikasi_dimensi": {
+    "D02": {
+      "Knowledge": 67.1,
+      "Implementation": 60.0,
+      "Evidence": 80.1,
+      "Adversarial": 68.5
+    },
+    "D04": {
+      "Knowledge": 68.1,
+      "Implementation": 55.8,
+      "Evidence": 77.4,
+      "Adversarial": 54.4
+    },
+    "D17": {
+      "Knowledge": 68.6,
+      "Implementation": 60.0,
+      "Evidence": 77.9,
+      "Adversarial": 61.5
+    }
+  },
+  "ambang": 85,
+  "gate": "FAIL ketiga divisi, tanpa gate diperselisihkan",
+  "aturan_adjudikasi": "selisih <=5 rata-rata; >5 skor lebih rendah; skor asli dipertahankan",
+  "batas": [
+    "evaluator sesama model (independensi prosedural); agreement bukan accuracy",
+    "jangkar band v2 spesifik paket bukti ini; ICC terbantu rentang skor lebar 20-83",
+    "skor antar-versi rubrik tidak comparable"
+  ],
+  "status": "M0 UNASSESSED, plafon 94, HOLD, maks E2",
+  "dibawa_dari": "2026-12-06-r9"
+}

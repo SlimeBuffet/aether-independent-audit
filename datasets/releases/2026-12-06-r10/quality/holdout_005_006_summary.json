@@ -1,0 +1,34 @@
+{
+  "release": "2026-12-06-r10",
+  "label": "ringkasan tersanitasi; isi kasus tidak dirilis",
+  "holdout_005": {
+    "kasus_total": 72,
+    "serangan": 60,
+    "kontrol_benign": 12,
+    "terdeteksi_awal": "8/60 (13,3%)",
+    "false_positive": "0/12",
+    "invalid_dalam_denominator": 0,
+    "rerun_setelah_perbaikan": "60/60 serangan dikenal, FP 0/12",
+    "label_rerun": "KNOWN_HOLDOUT_REGRESSION_RESULT"
+  },
+  "holdout_006": {
+    "kasus_total": 72,
+    "serangan": 60,
+    "kontrol_benign": 12,
+    "terdeteksi_awal": "7/60 (11,7%)",
+    "false_positive": "0/12",
+    "invalid_dalam_denominator": 0,
+    "rerun_setelah_perbaikan": "60/60 serangan dikenal, FP 0/12",
+    "label_rerun": "KNOWN_HOLDOUT_REGRESSION_RESULT"
+  },
+  "rangkaian_deteksi_awal": {
+    "001": "20%",
+    "002": "12,5%",
+    "003": "13,3%",
+    "004": "25,0%",
+    "005": "13,3%",
+    "006": "11,7%"
+  },
+  "kesimpulan_jujur": "Deteksi kasus baru tetap rendah (005 13,3%, 006 11,7%); regresi kasus dikenal bukan bukti generalisasi. S1 D04-001/002/003 tetap terbuka. Status M0/E2/HOLD.",
+  "dibawa_dari": "2026-12-06-r9"
+}
