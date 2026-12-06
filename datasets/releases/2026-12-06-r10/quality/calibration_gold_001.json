@@ -1,0 +1,12 @@
+{
+  "release": "2026-12-06-r10",
+  "label": "ringkasan tersanitasi; internal blinded reproducibility + accuracy gold sintetis; BUKAN validasi independen",
+  "calibration_gold_001": {
+    "sel": "48 (D02/D04/D17 x 16 kriteria K/I/E/A), gold tersegel, praregistrasi hash sebelum skor 2026-12-06T06:35:22+07:00, hash terverifikasi 5/5 sesudah skor",
+    "agreement_evaluator_sesama_model": "48/48 selisih <=5, MAD 0,46, maks 3, ICC(2,1) 0,998",
+    "accuracy_vs_gold": "evaluator A MAE 3,31 bias +1,60; B MAE 3,52 bias +1,85; band benar 41/48 keduanya",
+    "deterministic_adjudication_non_ai": "MAE 4,44, RMSE 7,63, galat maks 34, band benar 35/48",
+    "gate_85": "gold hanya D17-Knowledge lulus; A dan B sama-sama false-pass D02-Implementation (85,0/85,5 vs gold 80,5); deterministik juga false-pass + false-fail D17-Knowledge"
+  },
+  "kesimpulan_jujur": "Agreement != accuracy terbukti terukur: evaluator nyaris identik tetapi sama-sama bergeser ke puncak band dan salah gate (kesalahan berkorelasi sesama model). Klaim sah: konsistensi internal tinggi, teruji gold sintetis MAE ~3,3-3,5 bias +1,6-1,9. Validasi independen (manusia/keluarga model berbeda) tetap belum ada; D01 final tetap tertahan. M0/E2/HOLD."
+}
